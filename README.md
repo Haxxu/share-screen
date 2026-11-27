@@ -20,6 +20,20 @@ App share màn hình 1440p60 cho bạn bè xem qua trình duyệt, thay cho Disc
 
 Spring Boot chỉ **giới thiệu** 2 trình duyệt với nhau qua WebSocket (control plane). Video đi **thẳng P2P** bằng UDP (media plane), không qua server. Chi tiết xem [DESIGN.md §4](docs/DESIGN.md).
 
-## Chạy
+## Chạy (GĐ1: 2 tab trên cùng máy, copy/paste SDP)
 
-(sẽ bổ sung từ GĐ1)
+Node được cài bằng `fnm`. Nếu terminal báo không có `node`, chạy dòng đầu tiên trước.
+
+```powershell
+fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression; fnm use 22
+```
+
+```powershell
+cd web; npm start
+```
+
+1. Tab 1 mở `http://localhost:4200/share` → **Chọn màn hình** → xem preview → **Tạo offer** → **Copy offer**.
+2. Tab 2 mở `http://localhost:4200/view` → dán offer → **Tạo answer** → **Copy answer**.
+3. Quay lại tab 1 → dán answer → **Kết nối**. Tab 2 hiện màn hình.
+
+Muốn có âm thanh: share **cả màn hình** hoặc **một tab** và tick "Chia sẻ âm thanh hệ thống".

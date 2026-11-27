@@ -1,0 +1,55 @@
+<h1>Chia sẻ màn hình</h1>
+<p class="muted">
+  Bước: <b>{{ step() }}</b> · Kết nối: <b>{{ connectionState() }}</b>
+</p>
+
+@if (error()) {
+  <p class="error">{{ error() }}</p>
+}
+
+<div class="actions">
+  <button (click)="pickScreen()" [disabled]="step() !== 'idle'">1. Chọn màn hình</button>
+  <button (click)="createOffer()" [disabled]="step() !== 'preview'">2. Tạo offer</button>
+  <button class="danger" (click)="stop()" [disabled]="step() === 'idle'">Dừng</button>
+</div>
+
+@if (stream()) {
+  <section>
+    <h2>Preview (chỉ bạn thấy)</h2>
+    <!-- muted: preview không phát tiếng ra loa, tránh tiếng vọng lại chính nó -->
+    <video class="preview" [appSrcObject]="stream()" autoplay playsinline [muted]="true"></video>
+    <ul class="mono">
+      @for (info of trackInfo(); track info) {
+        <li>{{ info }}</li>
+      }
+    </ul>
+    @if (!hasAudio()) {
+      <p class="muted">
+        Không có track audio. Muốn có âm thanh: share <b>cả màn hình</b> hoặc <b>một tab</b>, và tick "Chia sẻ âm thanh".
+      </p>
+    }
+  </section>
+}
+
+@if (step() === 'gathering') {
+  <p class="muted">Đang gom ICE candidate…</p>
+}
+
+@if (offerText()) {
+  <section>
+    <h2>3. Copy offer → dán vào tab View</h2>
+    <textarea readonly rows="6" [value]="offerText()"></textarea>
+    <button (click)="copy(offerText())">Copy offer</button>
+  </section>
+
+  <section>
+    <h2>4. Dán answer từ tab View</h2>
+    <textarea rows="6" [value]="answerText()" (input)="answerText.set($any($event.target).value)"
+      placeholder='{"type":"answer","sdp":"..."}'></textarea>
+    <button (click)="applyAnswer()" [disabled]="!answerText() || step() === 'connected'">Kết nối</button>
+  </section>
+}
+
+@if (step() === 'connected') {
+  <p class="ok">Đã kết nối. Mở <code>chrome://webrtc-internals</code> để xem chi tiết.</p>
+}

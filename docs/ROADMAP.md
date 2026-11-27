@@ -9,7 +9,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 **MVP**
 - [ ] Giai đoạn 0: Đo trước khi code (còn: lần đo 3, người xem đo lại bằng speed test)
 - [x] Giai đoạn D: High-level design MVP ([DESIGN.md](DESIGN.md))
-- [ ] Giai đoạn 1: WebRTC giữa 2 tab, chưa có server (+ spike âm thanh/echo)
+- [ ] Giai đoạn 1: WebRTC giữa 2 tab, chưa có server (+ spike âm thanh/echo). **Code xong**, còn: bạn chạy thử, làm bài Tự phá, ghi JOURNAL
 - [ ] Giai đoạn 2: Signaling server bằng Spring Boot
 - [ ] Giai đoạn 3: Qua internet
 - [ ] Giai đoạn 4: Lên 1440p60 và đo bằng số
