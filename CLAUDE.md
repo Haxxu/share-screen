@@ -28,6 +28,10 @@ Chạy trên máy tôi, chỉ bật khi dùng. Người xem chỉ cần mở lin
 
 ## Tài liệu
 
+Docs **song ngữ**: tiếng Anh là bản chính (`README.md`, `docs/*.md`), tiếng Việt ở `README.vi.md` và `docs/vi/*.md`.
+Sửa một bản thì **cập nhật luôn bản kia**. Ngoại lệ: `docs/JOURNAL.md` và `docs/measurements.md` chỉ có tiếng Việt.
+`docs/vi/DESIGN.md` là tài liệu làm việc gốc dạng hỏi-đáp (lịch sử quyết định); `docs/DESIGN.md` là bản design hiện tại.
+
 - `docs/DESIGN.md`: requirements, sơ đồ, protocol, decisions, failure modes. **Code phải khớp design**; lệch thì cập nhật design trước.
 - `docs/GLOSSARY.md`: thuật ngữ. Gặp khái niệm mới thì thêm vào.
 - `docs/7D.md`: khung 8 chữ Đ, kèm bằng chứng từ project. Quyết định mới thì thêm vào đúng chữ.

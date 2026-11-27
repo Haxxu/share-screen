@@ -1,56 +1,55 @@
 # share-screen
 
-> **EN:** Self-hosted screen sharing up to **1440p · 60/90 fps** for a few friends, straight in the browser.
-> Spring Boot does WebRTC signaling only; video goes **peer-to-peer** and never touches the server.
-> Built step by step as a **system design learning project** (docs are in Vietnamese).
+> 🇬🇧 **English** · 🇻🇳 [Tiếng Việt](README.vi.md)
 
-App share màn hình **1440p 60fps** cho bạn bè xem bằng trình duyệt, chạy trên máy của bạn, chỉ bật khi dùng.
-Đồng thời là một project **học system design qua project thật**: mỗi quyết định đều có lý do, có số đo, có bài "tự phá" để kiểm chứng.
+Self-hosted screen sharing at **1440p 60 fps** for a few friends, watched straight in the browser. It runs on your own PC and is only on while you use it.
 
-## Tính năng
+It is also a **system design learning project**: every decision has a reason, a measurement and a "break it yourself" test behind it.
 
-- **Chất lượng cao**: chọn độ phân giải (1440p / 1080p / 720p) × fps (30 / 60 / 90), codec (H.264 / AV1 / VP9 / VP8), chế độ Game hoặc Chữ. **Đổi ngay khi đang phát**, người xem không bị ngắt.
-- **Có âm thanh hệ thống**, player riêng cho desktop (phím tắt) và điện thoại (chạm đúp toàn màn hình, tự xoay ngang).
-- **Người xem chỉ cần mở link**, không cài gì, không đăng nhập.
-- **Panel số liệu realtime** cho từng người xem: độ phân giải, fps, bitrate, RTT, mất gói, jitter, encoder, `qualityLimitationReason`.
-- **Một cú double-click** (`start.bat`) bật mọi thứ và mở link public qua Cloudflare Tunnel. **Đóng cửa sổ là tắt hết**.
-- **Tự hồi phục**: rớt mạng, server restart, F5 trang Share đều không bắt người xem tải lại trang.
-- **Bảo mật cơ bản**: mật khẩu cho người share (kiểm tra ở backend, chống đoán), mã phòng 128 bit, server chỉ nghe `127.0.0.1`, secret không nằm trong code.
+## Features
 
-## Kiến trúc trong một câu
+- **High quality**: pick resolution (1440p / 1080p / 720p) × frame rate (30 / 60 / 90), codec (H.264 / AV1 / VP9 / VP8) and Game or Text mode. **Change it live**, viewers are not disconnected.
+- **System audio**, plus a custom player for desktop (keyboard shortcuts) and phones (double-tap for fullscreen, auto-rotate to landscape).
+- **Viewers just open a link**: nothing to install, no account.
+- **Real-time stats panel** per viewer: resolution, fps, bitrate, RTT, packet loss, jitter, encoder, `qualityLimitationReason`.
+- **One double-click** (`start.bat`) starts everything and opens a public link through Cloudflare Tunnel. **Closing the window shuts everything down.**
+- **Self-healing**: network drops, server restarts and reloading the Share page never force viewers to reload.
+- **Basic security**: password for the sharer (checked on the backend, brute-force limited), 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
 
-Spring Boot chỉ **giới thiệu** hai trình duyệt với nhau qua WebSocket (*control plane*). Video và âm thanh đi **thẳng P2P** bằng UDP, mã hoá DTLS-SRTP (*media plane*), không qua server và không qua Cloudflare. Server chết thì video đang chạy vẫn tiếp tục.
+## Architecture in one sentence
+
+Spring Boot only **introduces** the two browsers to each other over WebSocket (*control plane*). Video and audio travel **directly peer-to-peer** over UDP, encrypted with DTLS-SRTP (*media plane*), never through the server or Cloudflare. If the server dies, the video that is already playing keeps going.
 
 ```
- Trình duyệt Share ──WebSocket──▶ Spring Boot ◀──WebSocket── Trình duyệt View
-        │                     (signaling, vài KB)                    ▲
-        └════════════ video + audio P2P (UDP, ~15 Mbps) ═════════════┘
+ Share browser ──WebSocket──▶ Spring Boot ◀──WebSocket── View browser
+       │                  (signaling, a few KB)                 ▲
+       └═════════ video + audio P2P (UDP, ~15 Mbps) ═══════════┘
 ```
 
-Sơ đồ đầy đủ, protocol, các quyết định và trade-off: [docs/DESIGN.md](docs/DESIGN.md).
+Full diagrams, protocol, decisions and trade-offs: [docs/DESIGN.md](docs/DESIGN.md).
 
-## Yêu cầu
+## Requirements
 
-| | Bắt buộc | Ghi chú |
+| | Required | Notes |
 |---|---|---|
-| Windows 10/11 | ✅ | Script `start.bat` dùng PowerShell + Windows Job Object. Phần code Java/Angular chạy được mọi nơi |
-| JDK 21+ | ✅ | Ví dụ Eclipse Temurin |
-| Node.js 22 | Khi build | Script tự tìm qua `fnm` nếu có |
-| `cloudflared` | Để bạn bè xem qua internet | `scoop install cloudflared` hoặc `winget install --id Cloudflare.cloudflared` |
-| Chrome / Edge | ✅ | Người share dùng Chrome trên máy tính. Người xem: Chrome máy tính hoặc Android |
+| Windows 10/11 | ✅ | `start.bat` uses PowerShell and a Windows Job Object. The Java/Angular code itself runs anywhere |
+| JDK 21+ | ✅ | e.g. Eclipse Temurin |
+| Node.js 22 | For building | The script finds it through `fnm` if available |
+| `cloudflared` | For friends watching over the internet | `scoop install cloudflared` or `winget install --id Cloudflare.cloudflared` |
+| Chrome / Edge | ✅ | The sharer uses desktop Chrome. Viewers: desktop Chrome or Android |
 
-## Chạy nhanh
+## Quick start
 
-1. **Đặt mật khẩu** (nên làm): copy `signaling/secrets.properties.example` thành `signaling/secrets.properties`, điền `signaling.share-password=...`. File này đã bị gitignore.
-2. **Double-click `start.bat`**. Lần đầu sẽ build (khoảng 1 phút), rồi tự mở Chrome vào trang Share qua link `https://….trycloudflare.com`.
-3. Nhập mật khẩu → **Chọn màn hình** → **Bắt đầu phát** → **Copy link** → gửi cho bạn bè.
-4. Xong thì **Ctrl+C hoặc đóng cửa sổ**: Spring Boot và tunnel tắt, link chết ngay.
+1. **Set a password** (recommended): copy `signaling/secrets.properties.example` to `signaling/secrets.properties` and fill in `signaling.share-password=...`. That file is git-ignored.
+2. **Double-click `start.bat`**. The first run builds everything (about a minute), then Chrome opens the Share page on a `https://….trycloudflare.com` link.
+3. Enter the password → **Pick screen** → **Start** → **Copy link** → send it to your friends.
+4. When you are done, **press Ctrl+C or close the window**: Spring Boot and the tunnel stop, and the link dies immediately.
 
-Muốn có âm thanh: share **cả màn hình** (hoặc một tab) và bật "Chia sẻ âm thanh hệ thống".
+For audio, share the **entire screen** (or a tab) and turn on "Share system audio".
 
-Tham số của `start.bat` / `scripts\start.ps1`: `-Build` (build lại dù không đổi) · `-NoTunnel` (chỉ chạy trên máy) · `-NoBrowser` (không mở Chrome). Log nằm ở `logs/`.
+`start.bat` / `scripts\start.ps1` options: `-Build` (rebuild even if nothing changed) · `-NoTunnel` (local only) · `-NoBrowser` (do not open Chrome). Logs go to `logs/`.
 
-## Chạy thủ công / phát triển
+## Manual run / development
 
 ```powershell
 cd web; npm ci; npm run build; cd ..
@@ -64,58 +63,60 @@ cd signaling; .\mvnw.cmd -DskipTests clean package; cd ..
 java -jar signaling\target\signaling-0.0.1-SNAPSHOT.jar
 ```
 
-Mở `http://localhost:8080/share`. Chạy jar **từ thư mục gốc** để Spring Boot đọc được `signaling/secrets.properties`.
+Open `http://localhost:8080/share`. Run the jar **from the repository root** so Spring Boot can find `signaling/secrets.properties`.
 
-- **Sửa giao diện có hot reload:** chạy jar như trên, rồi `cd web; npm start` và mở `http://localhost:4200/share` (`/ws` được proxy sang 8080).
-- **Test backend:** `cd signaling; .\mvnw.cmd test`
-- **Mở ra internet bằng tay:** `cloudflared tunnel --url http://127.0.0.1:8080`, rồi mở trang Share **bằng link tunnel** (mở bằng localhost thì link mời cũng là localhost).
+- **UI work with hot reload:** run the jar as above, then `cd web; npm start` and open `http://localhost:4200/share` (`/ws` is proxied to 8080).
+- **Backend tests:** `cd signaling; .\mvnw.cmd test`
+- **Expose it manually:** `cloudflared tunnel --url http://127.0.0.1:8080`, then open the Share page **through the tunnel link** (if you open it on localhost, the invite link will be localhost too).
 
-## Cấu hình
+## Configuration
 
-| Thuộc tính | Mặc định | Ý nghĩa |
+| Property | Default | Meaning |
 |---|---|---|
-| `signaling.share-password` | (trống) | Mật khẩu tạo phòng. Trống = ai có link cũng tạo phòng được (script sẽ cảnh báo) |
-| `signaling.max-viewers` | `1` | Số người xem tối đa mỗi phòng (P2P: mỗi người xem tốn thêm upload + một lần encode) |
-| `signaling.room-grace` | `60s` | Giữ phòng bao lâu khi người share rớt kết nối |
-| `signaling.turn.key-id` / `api-token` | (trống) | Cloudflare Realtime TURN, chỉ cần khi người xem dùng 4G/5G bị NAT chặn. **Có tính phí** ($0.05/GB khi video thật sự đi qua relay) |
+| `signaling.share-password` | (empty) | Password to create a room. Empty = anyone with the link can create rooms (the script warns you) |
+| `signaling.max-viewers` | `1` | Max viewers per room (with P2P every viewer costs extra upload and one more encode) |
+| `signaling.room-grace` | `60s` | How long a room is kept after the sharer disconnects |
+| `signaling.turn.key-id` / `api-token` | (empty) | Cloudflare Realtime TURN, only needed when viewers on 4G/5G are blocked by NAT. **Paid** ($0.05/GB, only when video is actually relayed) |
 
-Đặt trong `signaling/secrets.properties` hoặc biến môi trường (`SIGNALING_SHAREPASSWORD`, `SIGNALING_TURN_KEYID`, `SIGNALING_TURN_APITOKEN`).
+Set them in `signaling/secrets.properties` or as environment variables (`SIGNALING_SHAREPASSWORD`, `SIGNALING_TURN_KEYID`, `SIGNALING_TURN_APITOKEN`).
 
-## Giới hạn đã biết
+## Known limitations
 
-- **Người xem dùng 4G/5G** thường cần TURN (NAT của nhà mạng di động chặn P2P). Wi-Fi nhà khác thường không cần.
-- **Cloudflare Quick Tunnel** dành cho thử nghiệm: mỗi lần chạy là một link mới, không cam kết uptime.
-- Mặc định **1 người xem**. Nhiều người xem cần SFU (xem [ROADMAP](docs/ROADMAP.md), GĐ 7–8), chưa làm.
-- Người xem thấy được **IP public** của người share (đặc điểm của P2P). Chỉ gửi link cho người bạn tin.
-- Script khởi động chỉ dành cho Windows.
+- **Viewers on 4G/5G** usually need TURN (mobile carrier NAT blocks P2P). Another home Wi-Fi usually does not.
+- **Cloudflare Quick Tunnel** is meant for testing: a new link on every run and no uptime guarantee.
+- **One viewer** by default. Many viewers need an SFU (see [ROADMAP](docs/ROADMAP.md), stages 7–8), not built yet.
+- Viewers can see the sharer's **public IP address** (inherent to P2P). Only send the link to people you trust.
+- The start script is Windows-only.
 
-## Học system design qua project này
+## Learning system design with this project
 
-| File | Nội dung |
+| File | Contents |
 |---|---|
-| [docs/7D.md](docs/7D.md) | **Khung 8 chữ Đ** (Đo, Đọc, Đợi, Đúp, Đổ, Đông, Đúng, Đơn giản) và cách từng chữ dẫn tới quyết định thật trong project |
-| [docs/DESIGN.md](docs/DESIGN.md) | Requirements, back-of-envelope, sơ đồ, protocol, 8 quyết định + trade-off, failure modes |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Lộ trình 7 giai đoạn: làm gì · review gì · học gì · tự phá gì |
-| [docs/measurements.md](docs/measurements.md) | Số đo thật: speed test, `getStats()` trước và sau mỗi lần tối ưu |
-| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Thuật ngữ: SDP, ICE, STUN/TURN, NAT, SFU, jitter, backoff… |
-| [docs/JOURNAL.md](docs/JOURNAL.md) | Nhật ký học |
-| [CLAUDE.md](CLAUDE.md) | Hướng dẫn cho AI mentor (project được làm cùng Claude theo kiểu mentor, không phải viết hộ) |
+| [docs/7D.md](docs/7D.md) | **The "7 Đ + Simplicity" framework** (Measure, Read/Write, Wait, Duplicate, Failure, Crowd, Correctness, Simplicity) and how each question led to real decisions here |
+| [docs/DESIGN.md](docs/DESIGN.md) | Requirements, back-of-envelope, diagrams, protocol, 8 decisions with trade-offs, failure modes |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 7-stage roadmap: what to build · what to review · what to learn · how to break it |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms: SDP, ICE, STUN/TURN, NAT, SFU, jitter, backoff… |
+| [docs/measurements.md](docs/measurements.md) | Real numbers: speed tests, `getStats()` before and after each optimisation (Vietnamese) |
+| [docs/JOURNAL.md](docs/JOURNAL.md) | Learning journal (Vietnamese) |
+| [CLAUDE.md](CLAUDE.md) | Instructions for the AI mentor (the project was built with Claude acting as a mentor, not a ghostwriter; Vietnamese) |
 
-## Cấu trúc thư mục
+Vietnamese versions of the docs live in [docs/vi/](docs/vi/).
+
+## Project layout
 
 ```
-signaling/   Spring Boot 4 (Java 21): WebSocket signaling, phòng in-memory, TURN credential, mật khẩu
-web/         Angular 22: trang Share, trang View, LivePlayer, getStats panel
-scripts/     start.ps1: build + chạy + tunnel, tắt hết khi đóng cửa sổ (Job Object)
-docs/        Tài liệu design và học tập
-start.bat    Double-click để chạy
+signaling/   Spring Boot 4 (Java 21): WebSocket signaling, in-memory rooms, TURN credentials, password
+web/         Angular 22: Share page, View page, LivePlayer, getStats panel
+scripts/     start.ps1: build + run + tunnel, everything dies with the window (Job Object)
+docs/        Design and learning docs (English), docs/vi/ (Vietnamese)
+start.bat    Double-click to run
 ```
 
-## Lưu ý
+## Notes
 
-- Project độc lập, **không liên quan** tới Discord, Cloudflare, Google hay bất kỳ công ty nào được nhắc tới. Tên các sản phẩm đó chỉ dùng để mô tả.
-- Bạn chịu trách nhiệm về **nội dung mình chia sẻ** (ví dụ phim hoặc trận đấu có bản quyền) và tuân thủ điều khoản của Cloudflare khi dùng tunnel/TURN.
+- This is an independent project, **not affiliated** with Discord, Cloudflare, Google or any other company mentioned. Product names are used for description only.
+- You are responsible for **what you share** (e.g. copyrighted films or matches) and for following Cloudflare's terms when using the tunnel or TURN.
 
 ## License
 
-[MIT](LICENSE): được dùng, sửa, phân phối lại, kể cả thương mại, miễn giữ thông báo bản quyền.
+[MIT](LICENSE): free to use, modify and redistribute, including commercially, as long as the copyright notice is kept.
