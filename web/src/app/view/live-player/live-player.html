@@ -1,0 +1,29 @@
+<!-- Không có thuộc tính controls: dùng thanh điều khiển tự làm bên dưới -->
+<video #video [appSrcObject]="stream()" autoplay playsinline [muted]="muted()"
+  (resize)="onVideoResize(video)" (pointerup)="onSurfaceTap($event)" (dblclick)="onDoubleClick()"></video>
+
+<div class="top">
+  <span class="live"><span class="dot"></span>LIVE</span>
+</div>
+
+@if (muted()) {
+  <button class="unmute" (click)="toggleMute()">🔇 Chạm để bật tiếng</button>
+}
+
+<div class="bar" (pointermove)="poke()">
+  <button class="icon-btn" (click)="toggleMute()" [attr.aria-label]="muted() ? 'Bật tiếng' : 'Tắt tiếng'"
+    title="Tắt/bật tiếng (M)">
+    {{ muted() || volume() === 0 ? '🔇' : volume() < 0.5 ? '🔉' : '🔊' }}
+  </button>
+  <!-- Thanh âm lượng: chỉ hiện với chuột. Điện thoại chỉnh bằng phím âm lượng của máy. -->
+  <input class="volume" type="range" min="0" max="1" step="0.05" aria-label="Âm lượng"
+    [value]="muted() ? 0 : volume()" (input)="setVolume(+$any($event.target).value)" />
+
+  <span class="spacer"></span>
+  <span class="hint">F: toàn màn hình · M: tiếng · ↑↓: âm lượng</span>
+
+  <button class="icon-btn" (click)="toggleFullscreen()"
+    [attr.aria-label]="isFullscreen() ? 'Thoát toàn màn hình' : 'Toàn màn hình'" title="Toàn màn hình (F)">
+    {{ isFullscreen() ? '🗗' : '⛶' }}
+  </button>
+</div>

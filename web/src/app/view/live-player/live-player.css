@@ -1,0 +1,161 @@
+:host {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 80vh;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  outline: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:host(.fullscreen) {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+/* Thanh điều khiển ẩn → ẩn luôn con trỏ chuột (xem toàn màn hình không bị mũi tên che) */
+:host(.idle) {
+  cursor: none;
+}
+
+video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+  /* Bỏ độ trễ ~300 ms của "chạm đúp để zoom" trên điện thoại → chạm phản hồi ngay */
+  touch-action: manipulation;
+}
+
+.top,
+.bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  transition: opacity 0.25s;
+}
+
+.top {
+  top: 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
+  pointer-events: none;
+}
+
+.bar {
+  bottom: 0;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+}
+
+:host(.idle) .top,
+:host(.idle) .bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(229, 83, 75, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.volume {
+  width: 100px;
+  accent-color: #fff;
+  cursor: pointer;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.unmute {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+/* Màn hình cảm ứng: nút to hơn (≥ 48px theo khuyến nghị), bỏ thanh âm lượng và gợi ý phím tắt */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 52px;
+    height: 52px;
+    font-size: 26px;
+  }
+  .volume,
+  .hint {
+    display: none;
+  }
+  .unmute {
+    padding: 12px 18px;
+    font-size: 16px;
+  }
+}
+
+/* Điện thoại dọc: video chiếm hết bề ngang, bỏ bo góc */
+@media (max-width: 600px) {
+  :host(:not(.fullscreen)) {
+    border-radius: 0;
+    max-height: none;
+  }
+}

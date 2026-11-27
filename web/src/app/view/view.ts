@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, computed, effect, inject, input, signal,
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { CLOSE_REPLACED, ServerMessage, SignalingService } from '../webrtc/signaling.service';
-import { SrcObjectDirective } from '../webrtc/src-object.directive';
+import { LivePlayer } from './live-player/live-player';
 import { PeerLink, describeRoute, getSelectedRoute } from '../webrtc/webrtc';
 
 type Phase = 'no-code' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'ended';
@@ -23,7 +23,7 @@ function getViewerId(): string {
 
 @Component({
   selector: 'app-view',
-  imports: [SrcObjectDirective],
+  imports: [LivePlayer],
   templateUrl: './view.html',
   providers: [SignalingService],
 })
@@ -38,7 +38,6 @@ export class View implements OnInit {
   protected readonly remoteStream = signal<MediaStream | null>(null);
   protected readonly connectionState = signal<RTCPeerConnectionState | '-'>('-');
   protected readonly resolution = signal('');
-  protected readonly muted = signal(true);
   protected readonly message = signal('');
   /** Đường kết nối đang dùng: host / srflx / relay (GĐ3). */
   protected readonly route = signal('');
@@ -168,9 +167,5 @@ export class View implements OnInit {
   protected goToRoom(code: string): void {
     const trimmed = code.trim().split('/').pop();
     if (trimmed) void this.router.navigate(['/view', trimmed]); // route khác → component mới → ngOnInit join
-  }
-
-  protected onVideoResize(video: HTMLVideoElement): void {
-    this.resolution.set(`${video.videoWidth}×${video.videoHeight}`);
   }
 }

@@ -1,13 +1,8 @@
-<h1>Xem màn hình</h1>
-<p class="muted">
-  Signaling: <b>{{ signaling.state() }}</b> · Bước: <b>{{ phase() }}</b> · WebRTC: <b>{{ connectionState() }}</b>
-  @if (resolution()) {
-    · Độ phân giải: <b>{{ resolution() }}</b>
-  }
-  @if (route()) {
-    <br />Đường kết nối: <b>{{ route() }}</b>
-  }
-</p>
+@if (remoteStream() && phase() === 'watching') {
+  <app-live-player [stream]="remoteStream()" (resolution)="resolution.set($event)" />
+} @else {
+  <h1>Xem màn hình</h1>
+}
 
 @switch (phase()) {
   @case ('no-code') {
@@ -33,14 +28,13 @@
   }
 }
 
-@if (remoteStream() && phase() === 'watching') {
-  <section>
-    <!-- Chrome chặn autoplay có tiếng → bắt đầu muted, người xem tự bấm bật tiếng -->
-    <video #video class="remote" [appSrcObject]="remoteStream()" autoplay playsinline controls
-      [muted]="muted()" (resize)="onVideoResize(video)"></video>
-    <div class="actions">
-      <button (click)="muted.set(!muted())">{{ muted() ? 'Bật tiếng' : 'Tắt tiếng' }}</button>
-      <button (click)="video.requestFullscreen()">Toàn màn hình</button>
-    </div>
-  </section>
-}
+<!-- Thông tin kỹ thuật: để dưới video, người xem bình thường không cần đọc -->
+<p class="muted small">
+  Signaling: <b>{{ signaling.state() }}</b> · Bước: <b>{{ phase() }}</b> · WebRTC: <b>{{ connectionState() }}</b>
+  @if (resolution()) {
+    · Độ phân giải: <b>{{ resolution() }}</b>
+  }
+  @if (route()) {
+    <br />Đường kết nối: <b>{{ route() }}</b>
+  }
+</p>
