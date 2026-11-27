@@ -20,7 +20,15 @@ App share màn hình 1440p60 cho bạn bè xem qua trình duyệt, thay cho Disc
 
 Spring Boot chỉ **giới thiệu** 2 trình duyệt với nhau qua WebSocket (control plane). Video đi **thẳng P2P** bằng UDP (media plane), không qua server. Chi tiết xem [DESIGN.md §4](docs/DESIGN.md).
 
-## Chạy (GĐ2: Spring Boot phục vụ cả trang web lẫn signaling)
+## ▶ Dùng hằng ngày: double-click `start.bat`
+
+Một cửa sổ mở ra và làm hết: build lại nếu code đổi → bật Spring Boot (chỉ nghe `127.0.0.1`) → mở Cloudflare Tunnel → mở Chrome vào trang Share.
+**Ctrl+C hoặc đóng cửa sổ = tắt hết**, link chết ngay. Kể cả khi bấm X hay script bị kill: Windows Job Object tự giết Spring Boot và cloudflared.
+
+Cần sẵn: JDK 21, `cloudflared`, Node 22 qua `fnm` (chỉ khi phải build). Log nằm ở `logs/`.
+Tham số (chạy `scripts\start.ps1` trực tiếp hoặc truyền qua `start.bat`): `-Build` build lại dù không đổi · `-NoTunnel` chỉ chạy trên máy · `-NoBrowser` không mở Chrome.
+
+## Chạy thủ công (để hiểu từng bước, hoặc khi phát triển)
 
 Cần: Node 22 (cài bằng `fnm`), JDK 21. Nếu terminal không có `node`, chạy dòng này trước:
 

@@ -15,7 +15,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - [ ] Giai đoạn 4: Lên 1440p60 và đo bằng số. **Xong:** panel getStats, chọn độ phân giải (1440/1080/720) × fps (30/60/90) + Game/Chữ + codec (H264/AV1/VP9/VP8), đổi khi đang phát. Panel báo `cpu` với VP8 → thử H264/AV1. Còn: xác nhận encoder bằng card, clumsy, ghi JOURNAL
 
 **V2**
-- [ ] Giai đoạn 5: Đóng gói, chỉ bật khi dùng, bảo mật
+- [ ] Giai đoạn 5: Đóng gói, chỉ bật khi dùng, bảo mật. **Xong:** `start.bat` một lệnh bật/tắt (Job Object), server chỉ nghe 127.0.0.1, sửa cache index.html. Còn: mật khẩu trang Share
 - [ ] Giai đoạn 6: Chịu lỗi khi rớt mạng
 
 ---
