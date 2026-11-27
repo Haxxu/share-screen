@@ -26,7 +26,11 @@ Nguồn: `chrome://webrtc-internals`, outbound-rtp video.
 |---|---|---|---|---|---|---|---|
 | 2560×1440 | 35 (mục tiêu 60) | 2.49 Mbps | 2.49 Mbps | VP8 | libvpx (CPU) | ~67 / 127 | `none` (trước đó `bandwidth` 28.7 s lúc khởi động) |
 
-Nhận xét: bitrate dính trần mặc định khoảng 2.5 Mbps → ~0.02 bit/pixel (cần 0.05–0.09) → mờ. Encode 4.2 ms/frame → CPU chưa phải nút cổ chai.
+| **Sau `maxBitrate` 15 Mbps** (21:26) | 2560×1440 | **43** | **3.5** Mbps (dùng thật) | 5.9 Mbps | VP8 | libvpx (CPU), 4.5 ms/frame | **~21** | `none` (`bandwidth` chỉ 3.6 s) |
+
+PSNR-Y trung bình: 39.4 dB → **46.2 dB**. Bitrate thật (3.5) < target (5.9) → encoder **không cần thêm** bitrate cho nội dung này. fps 43 không bị giới hạn bởi CPU hay bandwidth → nghi do **capture**, cần xem `media-source.framesPerSecond`.
+
+Nhận xét baseline: bitrate dính trần mặc định khoảng 2.5 Mbps → ~0.02 bit/pixel (cần 0.05–0.09) → mờ. Encode 4.2 ms/frame → CPU chưa phải nút cổ chai.
 
 ### Kết luận
 > Upload của tôi là ___ Mbps (min của 3 lần), mục tiêu là ___ với `maxBitrate` ≤ ___ Mbps.
