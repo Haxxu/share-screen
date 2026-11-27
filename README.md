@@ -115,3 +115,7 @@ start.bat    Double-click để chạy
 
 - Project độc lập, **không liên quan** tới Discord, Cloudflare, Google hay bất kỳ công ty nào được nhắc tới. Tên các sản phẩm đó chỉ dùng để mô tả.
 - Bạn chịu trách nhiệm về **nội dung mình chia sẻ** (ví dụ phim hoặc trận đấu có bản quyền) và tuân thủ điều khoản của Cloudflare khi dùng tunnel/TURN.
+
+## License
+
+[MIT](LICENSE): được dùng, sửa, phân phối lại, kể cả thương mại, miễn giữ thông báo bản quyền.
