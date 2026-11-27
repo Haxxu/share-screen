@@ -17,7 +17,14 @@
       <input class="mono link" readonly [value]="viewLink()" />
       <button (click)="copyLink()">{{ copied() ? 'Đã copy ✓' : 'Copy link' }}</button>
     </div>
-    <p class="muted">Gửi link này cho bạn (qua Discord). Ai có link là xem được, đừng đăng công khai.</p>
+    @if (isLocalhost) {
+      <p class="error">
+        ⚠️ Bạn đang mở trang bằng <b>localhost</b>, nên link này chỉ dùng được trên máy bạn.
+        Để bạn bè xem: mở trang Share bằng link <b>https://…trycloudflare.com/share</b> của tunnel (xem README).
+      </p>
+    } @else {
+      <p class="muted">Gửi link này cho bạn (qua Discord). Ai có link là xem được, đừng đăng công khai.</p>
+    }
   </section>
 } @else {
   <p class="muted">Đang tạo phòng…</p>
@@ -32,7 +39,7 @@
 <section>
   <h2>Người xem ({{ viewers().length }})</h2>
   @for (v of viewers(); track v.id) {
-    <p class="mono">{{ v.id.slice(0, 8) }}… · {{ v.state }}</p>
+    <p class="mono">{{ v.id.slice(0, 8) }}… · {{ v.state }}@if (v.route) { · {{ v.route }} }</p>
   } @empty {
     <p class="muted">Chưa có ai.</p>
   }

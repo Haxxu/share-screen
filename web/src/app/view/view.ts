@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { CLOSE_REPLACED, ServerMessage, SignalingService } from '../webrtc/signaling.service';
 import { SrcObjectDirective } from '../webrtc/src-object.directive';
-import { PeerLink } from '../webrtc/webrtc';
+import { PeerLink, describeRoute, getSelectedRoute } from '../webrtc/webrtc';
 
 type Phase = 'no-code' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'ended';
 
@@ -40,9 +40,12 @@ export class View implements OnInit {
   protected readonly resolution = signal('');
   protected readonly muted = signal(true);
   protected readonly message = signal('');
+  /** Đường kết nối đang dùng: host / srflx / relay (GĐ3). */
+  protected readonly route = signal('');
   protected readonly replaced = computed(() => this.signaling.closeCode() === CLOSE_REPLACED);
 
   private peer: PeerLink | null = null;
+  private routeTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor() {
     this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => void this.onMessage(m));
@@ -120,7 +123,15 @@ export class View implements OnInit {
     });
     peer.pc.addEventListener('connectionstatechange', () => {
       this.connectionState.set(peer.pc.connectionState);
-      if (peer.pc.connectionState === 'connected') this.phase.set('watching');
+      if (peer.pc.connectionState === 'connected') {
+        this.phase.set('watching');
+        this.watchRoute(peer.pc);
+      }
+      if (peer.pc.connectionState === 'failed') {
+        // ICE thử hết mọi cặp candidate mà không cặp nào thông → NAT chặn P2P. Cần TURN (V2).
+        this.closePeer();
+        this.end('Không kết nối trực tiếp được (NAT chặn P2P). Cần TURN server, xem DESIGN #19.');
+      }
     });
 
     await peer.setRemoteDescription(offer);
@@ -128,7 +139,17 @@ export class View implements OnInit {
     this.signaling.send({ type: 'answer', data: peer.pc.localDescription!.toJSON() });
   }
 
+  /** Đọc lại mỗi 5 giây: ICE có thể đổi đường giữa chừng, và RTT thay đổi. */
+  private watchRoute(pc: RTCPeerConnection): void {
+    clearInterval(this.routeTimer);
+    const read = async () => this.route.set(describeRoute(await getSelectedRoute(pc)));
+    void read();
+    this.routeTimer = setInterval(() => void read(), 5000);
+  }
+
   private closePeer(): void {
+    clearInterval(this.routeTimer);
+    this.route.set('');
     this.peer?.close();
     this.peer = null;
     this.remoteStream.set(null);

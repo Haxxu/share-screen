@@ -3,8 +3,47 @@
  * GĐ1 dùng non-trickle ICE + copy/paste SDP (xem git history). GĐ2: trickle ICE qua WebSocket.
  */
 
-/** Vẫn chạy trên cùng máy/LAN nên chưa cần STUN/TURN. GĐ3 sẽ thêm STUN. */
-export const RTC_CONFIG: RTCConfiguration = { iceServers: [] };
+/**
+ * GĐ3: STUN công cộng để mỗi bên biết IP:port PUBLIC của mình (candidate "srflx").
+ * STUN chỉ "soi gương", không chuyển video → miễn phí, không lộ dữ liệu.
+ * Chưa có TURN: nếu NAT quá chặt (hay gặp ở 4G) thì kết nối sẽ fail → khi đó mới thêm coturn (V2).
+ */
+export const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
+};
+
+/** Đường kết nối ICE đang được dùng. host = LAN, srflx = qua IP public (P2P), relay = qua TURN. */
+export interface SelectedRoute {
+  local: string;
+  remote: string;
+  protocol: string;
+  rttMs: number | null;
+}
+
+/** Đọc candidate pair đang được chọn từ getStats() (DESIGN GĐ3: biết đi P2P hay qua TURN). */
+export async function getSelectedRoute(pc: RTCPeerConnection): Promise<SelectedRoute | null> {
+  const stats = await pc.getStats();
+  let pairId: string | undefined;
+  stats.forEach((s) => {
+    if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
+  });
+  const pair = pairId ? stats.get(pairId) : undefined;
+  if (!pair) return null;
+  const local = stats.get(pair.localCandidateId);
+  const remote = stats.get(pair.remoteCandidateId);
+  return {
+    local: local?.candidateType ?? '?',
+    remote: remote?.candidateType ?? '?',
+    protocol: local?.protocol ?? '?',
+    rttMs: pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
+  };
+}
+
+export function describeRoute(r: SelectedRoute | null): string {
+  if (!r) return '';
+  const kind = r.local === 'relay' || r.remote === 'relay' ? 'qua TURN' : r.local === 'host' && r.remote === 'host' ? 'LAN' : 'P2P qua internet';
+  return `${r.local} ↔ ${r.remote} · ${r.protocol.toUpperCase()} · ${kind}${r.rttMs != null ? ` · RTT ${r.rttMs} ms` : ''}`;
+}
 
 /**
  * Một RTCPeerConnection + hàng đợi ICE candidate.

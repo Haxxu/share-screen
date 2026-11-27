@@ -11,7 +11,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - [x] Giai đoạn D: High-level design MVP ([DESIGN.md](DESIGN.md))
 - [ ] Giai đoạn 1: WebRTC giữa 2 tab, chưa có server. **Đã chạy được.** Còn: spike âm thanh/echo, ghi JOURNAL
 - [ ] Giai đoạn 2: Signaling server bằng Spring Boot. **Code xong, tự phá tự động đã pass** (xem dưới). Còn: bạn thử với màn hình thật, đóng tab Share giữa chừng, ghi JOURNAL
-- [ ] Giai đoạn 3: Qua internet
+- [ ] Giai đoạn 3: Qua internet. **Code xong** (STUN, hiện đường kết nối, keepalive WS, Origin cho tunnel). Còn: cài cloudflared, bạn bè xem thật, thử 4G, ghi JOURNAL
 - [ ] Giai đoạn 4: Lên 1440p60 và đo bằng số
 
 **V2**

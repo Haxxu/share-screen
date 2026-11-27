@@ -4,6 +4,9 @@
   @if (resolution()) {
     · Độ phân giải: <b>{{ resolution() }}</b>
   }
+  @if (route()) {
+    <br />Đường kết nối: <b>{{ route() }}</b>
+  }
 </p>
 
 @switch (phase()) {

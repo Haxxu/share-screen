@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { SignalingService, ServerMessage } from '../webrtc/signaling.service';
 import { SrcObjectDirective } from '../webrtc/src-object.directive';
-import { PeerLink, describeTrack, stopStream } from '../webrtc/webrtc';
+import { PeerLink, describeRoute, describeTrack, getSelectedRoute, stopStream } from '../webrtc/webrtc';
 
 const MAX_VIDEO_BITRATE = 15_000_000; // 15 Mbps. ⚠️ Qua internet phải ≤ 65% đoạn hẹp nhất (DESIGN §3)
 const MAX_FRAMERATE = 60;
@@ -10,6 +10,7 @@ const MAX_FRAMERATE = 60;
 interface ViewerInfo {
   id: string;
   state: RTCPeerConnectionState | 'waiting';
+  route?: string;
 }
 
 @Component({
@@ -30,6 +31,8 @@ export class Share {
   protected readonly error = signal('');
   protected readonly copied = signal(false);
   protected readonly hasAudio = computed(() => (this.stream()?.getAudioTracks().length ?? 0) > 0);
+  /** Mở trang Share bằng localhost thì link mời cũng là localhost → bạn bè không mở được. */
+  protected readonly isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
   protected readonly viewLink = computed(() => {
     const code = this.roomCode();
     return code ? `${location.origin}/view/${code}` : '';
@@ -138,7 +141,12 @@ export class Share {
       // Trickle ICE: có candidate nào gửi ngay candidate đó (GĐ1 thì đợi gom đủ).
       if (e.candidate) this.signaling.send({ type: 'ice-candidate', to: viewerId, data: e.candidate.toJSON() });
     });
-    peer.pc.addEventListener('connectionstatechange', () => this.upsertViewer(viewerId, peer.pc.connectionState));
+    peer.pc.addEventListener('connectionstatechange', async () => {
+      this.upsertViewer(viewerId, peer.pc.connectionState);
+      if (peer.pc.connectionState === 'connected') {
+        this.upsertViewer(viewerId, 'connected', describeRoute(await getSelectedRoute(peer.pc)));
+      }
+    });
 
     for (const track of stream.getTracks()) peer.pc.addTrack(track, stream);
     await peer.pc.setLocalDescription();
@@ -150,9 +158,11 @@ export class Share {
     this.peers.delete(viewerId);
   }
 
-  private upsertViewer(id: string, state: ViewerInfo['state']): void {
+  private upsertViewer(id: string, state: ViewerInfo['state'], route?: string): void {
     this.viewers.update((list) =>
-      list.some((v) => v.id === id) ? list.map((v) => (v.id === id ? { id, state } : v)) : [...list, { id, state }],
+      list.some((v) => v.id === id)
+        ? list.map((v) => (v.id === id ? { id, state, route: route ?? (state === 'connected' ? v.route : undefined) } : v))
+        : [...list, { id, state, route }],
     );
   }
 

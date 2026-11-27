@@ -9,12 +9,20 @@ export type ServerMessage =
   | { type: 'offer' | 'answer'; from: string; data: RTCSessionDescriptionInit }
   | { type: 'ice-candidate'; from: string; data: RTCIceCandidateInit }
   | { type: 'stream-started' | 'stream-stopped' | 'room-closed' }
+  | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 
 export type SocketState = 'connecting' | 'open' | 'closed';
 
 /** Mã đóng server dùng khi tab này bị tab mới (cùng người xem) thay thế. */
 export const CLOSE_REPLACED = 4001;
+
+/**
+ * Gửi ping định kỳ để WebSocket không bị coi là "rảnh". Cloudflare Tunnel (và nhiều proxy) tự đóng
+ * kết nối không có dữ liệu khoảng 100 giây. Khi đang xem video, signaling gần như im lặng → sẽ bị đóng →
+ * server tưởng viewer đã rời → sharer đóng peer → video tắt. 25 giây là an toàn.
+ */
+const KEEPALIVE_MS = 25_000;
 
 /**
  * Một WebSocket tới signaling server.
@@ -28,6 +36,7 @@ export class SignalingService implements OnDestroy {
   readonly closeCode = signal<number | null>(null);
 
   private socket: WebSocket | null = null;
+  private keepalive: ReturnType<typeof setInterval> | undefined;
   private readonly incoming = new Subject<ServerMessage>();
   readonly messages$: Observable<ServerMessage> = this.incoming.asObservable();
 
@@ -48,6 +57,7 @@ export class SignalingService implements OnDestroy {
     });
     socket.addEventListener('close', (e) => {
       if (this.socket !== socket) return;
+      clearInterval(this.keepalive);
       this.state.set('closed');
       this.closeCode.set(e.code);
     });
@@ -55,6 +65,7 @@ export class SignalingService implements OnDestroy {
     return new Promise((resolve, reject) => {
       socket.addEventListener('open', () => {
         this.state.set('open');
+        this.keepalive = setInterval(() => this.send({ type: 'ping' }), KEEPALIVE_MS);
         resolve();
       }, { once: true });
       socket.addEventListener('error', () => reject(new Error('Không kết nối được signaling server')), { once: true });
@@ -68,6 +79,7 @@ export class SignalingService implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearInterval(this.keepalive);
     this.socket?.close(1000, 'page left');
     this.socket = null;
     this.incoming.complete();

@@ -3,7 +3,7 @@
 App share màn hình 1440p60 cho bạn bè xem qua trình duyệt, thay cho Discord free (720p30).
 Đồng thời là project **học system design qua project thật**.
 
-**Đang ở:** Giai đoạn 2 (signaling server Spring Boot). Chạy trên localhost, chưa qua internet.
+**Đang ở:** Giai đoạn 3 (qua internet bằng Cloudflare Tunnel + STUN).
 
 ## Đọc theo thứ tự này
 
@@ -50,3 +50,14 @@ Muốn có âm thanh: share **cả màn hình** hoặc **một tab** và tick "C
 **Khi sửa giao diện** (hot reload): chạy jar như trên, rồi ở terminal khác `cd web; npm start` và mở `http://localhost:4200/share`. `/ws` được proxy sang 8080 (`web/proxy.conf.json`).
 
 **Test backend:** `cd signaling; .\mvnw.cmd test`
+
+## Cho bạn bè xem qua internet (GĐ3: Cloudflare Quick Tunnel)
+
+Cài một lần: `scoop install cloudflared` (hoặc `winget install --id Cloudflare.cloudflared`).
+
+1. Chạy Spring Boot như trên (cổng 8080).
+2. Terminal khác: `cloudflared tunnel --url http://localhost:8080`, rồi tìm dòng `https://<tên-ngẫu-nhiên>.trycloudflare.com`.
+3. **Mở trang Share bằng link đó**: `https://<tên>.trycloudflare.com/share`. Đừng mở bằng localhost, vì link mời sẽ là localhost.
+4. Chọn màn hình → Bắt đầu phát → Copy link → gửi bạn.
+5. Xem dòng "Đường kết nối": `srflx ↔ srflx` = P2P qua internet · `host ↔ host` = cùng mạng LAN · lỗi "NAT chặn" = cần TURN.
+6. Xong thì **Ctrl+C** terminal cloudflared → link chết ngay, không ai vào được nữa.

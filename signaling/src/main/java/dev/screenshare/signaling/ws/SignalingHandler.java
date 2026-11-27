@@ -84,6 +84,8 @@ public class SignalingHandler extends TextWebSocketHandler {
         }
 
         switch (msg.type()) {
+            // Keepalive: giữ WebSocket không bị proxy/tunnel đóng vì "rảnh" (xem signaling.service.ts).
+            case "ping" -> send(session, Map.of("type", "pong"));
             case "create-room" -> createRoom(session);
             case "join-room" -> joinRoom(session, msg);
             case "offer", "answer", "ice-candidate" -> relay(session, msg);
