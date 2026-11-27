@@ -37,12 +37,55 @@
 </div>
 
 <section>
+  <h2>Chất lượng</h2>
+  <p class="muted small">Đổi được cả khi đang phát, không cần kết nối lại.</p>
+  <div class="segmented">
+    @for (p of presets; track p.id) {
+      <button [class.on]="preset().id === p.id" (click)="choosePreset(p.id)">
+        {{ p.label }}<small>{{ p.maxBitrate / 1_000_000 }} Mbps</small>
+      </button>
+    }
+  </div>
+  <div class="segmented">
+    <button [class.on]="mode() === 'motion'" (click)="chooseMode('motion')">
+      🎮 Game / video<small>ưu tiên mượt (giữ fps)</small>
+    </button>
+    <button [class.on]="mode() === 'detail'" (click)="chooseMode('detail')">
+      📝 Chữ / code<small>ưu tiên nét (giữ độ phân giải)</small>
+    </button>
+  </div>
+</section>
+
+<section>
   <h2>Người xem ({{ viewers().length }})</h2>
   @for (v of viewers(); track v.id) {
-    <p class="mono">{{ v.id.slice(0, 8) }}… · {{ v.state }}@if (v.route) { · {{ v.route }} }</p>
+    <div class="viewer">
+      <p class="mono">{{ v.id.slice(0, 8) }}… · <b>{{ v.state }}</b>@if (v.route) { · {{ v.route }} }</p>
+      @if (stats()[v.id]; as s) {
+        <div class="stats">
+          <div><span>Độ phân giải</span><b>{{ s.width }}×{{ s.height }}</b></div>
+          <div [class.warn]="(s.fps ?? 0) < preset().fps * 0.8"><span>FPS gửi</span><b>{{ s.fps ?? '–' }} / {{ preset().fps }}</b></div>
+          <div><span>Bitrate</span><b>{{ s.bitrateKbps != null ? (s.bitrateKbps / 1000).toFixed(1) : '–' }} Mbps</b></div>
+          <div><span>Mục tiêu</span><b>{{ s.targetKbps != null ? (s.targetKbps / 1000).toFixed(1) : '–' }} Mbps</b></div>
+          <div [class.warn]="s.limitation !== 'none'"><span>Giới hạn bởi</span><b>{{ s.limitation }}</b></div>
+          <div [class.warn]="(s.rttMs ?? 0) > 150"><span>RTT</span><b>{{ s.rttMs ?? '–' }} ms</b></div>
+          <div [class.warn]="(s.lossPct ?? 0) > 1"><span>Mất gói</span><b>{{ s.lossPct ?? '–' }} %</b></div>
+          <div [class.warn]="(s.jitterMs ?? 0) > 30"><span>Jitter</span><b>{{ s.jitterMs ?? '–' }} ms</b></div>
+          <div><span>Codec</span><b>{{ s.codec }}</b></div>
+          <!-- Chrome có thể giấu encoderImplementation vì lý do riêng tư → null/"?" thì xem ở chrome://webrtc-internals -->
+          <div [class.warn]="s.hardware === false">
+            <span>Encoder</span><b>{{ s.encoder }} · {{ s.hardware === null ? '?' : s.hardware ? 'card' : 'CPU' }}</b>
+          </div>
+        </div>
+      }
+    </div>
   } @empty {
     <p class="muted">Chưa có ai.</p>
   }
+  <p class="muted small">
+    Ô vàng = đáng chú ý. "Giới hạn bởi": <b>cpu</b> = encoder không kịp · <b>bandwidth</b> = mạng không đủ ·
+    <b>none</b> = không bị giới hạn (hoặc đang chạm trần bitrate của preset).
+  </p>
 </section>
 
 @if (stream()) {
