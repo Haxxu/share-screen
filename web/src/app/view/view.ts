@@ -45,6 +45,7 @@ export class View implements OnInit {
   protected readonly replaced = computed(() => this.signaling.closeCode() === CLOSE_REPLACED);
 
   private peer: PeerLink | null = null;
+  private iceServers: RTCIceServer[] | undefined;
   private routeTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor() {
@@ -84,6 +85,7 @@ export class View implements OnInit {
   private async onMessage(msg: ServerMessage): Promise<void> {
     switch (msg.type) {
       case 'joined':
+        this.iceServers = msg.iceServers;
         // LIVE: sharer sẽ tự gửi offer khi nhận "viewer-joined". Mình chỉ cần đợi.
         this.phase.set(msg.state === 'LIVE' ? 'connecting' : 'waiting');
         break;
@@ -112,7 +114,7 @@ export class View implements OnInit {
 
   private async acceptOffer(offer: RTCSessionDescriptionInit): Promise<void> {
     this.closePeer(); // offer mới (sharer bắt đầu lại) → bỏ kết nối cũ, chỉ giữ 1 peer
-    const peer = new PeerLink();
+    const peer = new PeerLink(this.iceServers);
     this.peer = peer;
     this.phase.set('connecting');
 
@@ -128,9 +130,10 @@ export class View implements OnInit {
         this.watchRoute(peer.pc);
       }
       if (peer.pc.connectionState === 'failed') {
-        // ICE thử hết mọi cặp candidate mà không cặp nào thông → NAT chặn P2P. Cần TURN (V2).
+        // ICE thử hết mọi cặp candidate mà không cặp nào thông. Nguyên nhân có thể: đổi mạng giữa chừng,
+        // NAT chặn P2P mà chưa có TURN, hoặc TURN lỗi. Không đoán bừa 1 nguyên nhân (GĐ3: từng báo sai "NAT chặn").
         this.closePeer();
-        this.end('Không kết nối trực tiếp được (NAT chặn P2P). Cần TURN server, xem DESIGN #19.');
+        this.end('Mất kết nối video (mạng vừa thay đổi, hoặc NAT chặn mà TURN không dùng được). Thử tải lại trang (F5).');
       }
     });
 

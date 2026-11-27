@@ -4,13 +4,11 @@
  */
 
 /**
- * GĐ3: STUN công cộng để mỗi bên biết IP:port PUBLIC của mình (candidate "srflx").
- * STUN chỉ "soi gương", không chuyển video → miễn phí, không lộ dữ liệu.
- * Chưa có TURN: nếu NAT quá chặt (hay gặp ở 4G) thì kết nối sẽ fail → khi đó mới thêm coturn (V2).
+ * ICE server do SIGNALING SERVER cấp (trong tin room-created / joined): STUN + TURN với credential ngắn hạn.
+ * Không ghi TURN secret ở đây: code Angular ai cũng đọc được (DevTools). Đây chỉ là mặc định khi chưa có.
+ * STUN: "soi gương" tìm IP public (srflx). TURN: chuyển tiếp video khi NAT chặn P2P (relay, tốn tiền).
  */
-export const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
-};
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 
 /** Đường kết nối ICE đang được dùng. host = LAN, srflx = qua IP public (P2P), relay = qua TURN. */
 export interface SelectedRoute {
@@ -53,8 +51,12 @@ export function describeRoute(r: SelectedRoute | null): string {
  * "remote description was null" → giữ candidate lại, áp dụng sau khi có remote description.
  */
 export class PeerLink {
-  readonly pc = new RTCPeerConnection(RTC_CONFIG);
+  readonly pc: RTCPeerConnection;
   private pending: RTCIceCandidateInit[] = [];
+
+  constructor(iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS) {
+    this.pc = new RTCPeerConnection({ iceServers });
+  }
 
   async setRemoteDescription(desc: RTCSessionDescriptionInit): Promise<void> {
     await this.pc.setRemoteDescription(desc);

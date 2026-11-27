@@ -40,6 +40,8 @@ export class Share {
 
   /** Mỗi viewer một RTCPeerConnection. Map vì sau này có thể >1 viewer (maxViewers là config). */
   private readonly peers = new Map<string, PeerLink>();
+  /** STUN + TURN (credential ngắn hạn) do server cấp khi tạo phòng. */
+  private iceServers: RTCIceServer[] | undefined;
 
   constructor() {
     this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => void this.onMessage(m));
@@ -60,6 +62,7 @@ export class Share {
     switch (msg.type) {
       case 'room-created':
         this.roomCode.set(msg.code);
+        this.iceServers = msg.iceServers;
         break;
       case 'viewer-joined':
         this.upsertViewer(msg.viewerId, 'waiting');
@@ -135,7 +138,7 @@ export class Share {
     if (!stream) return;
     this.closePeer(viewerId); // viewer vào lại (F5) → bỏ kết nối cũ, không để 2 kết nối song song
 
-    const peer = new PeerLink();
+    const peer = new PeerLink(this.iceServers);
     this.peers.set(viewerId, peer);
     peer.pc.addEventListener('icecandidate', (e) => {
       // Trickle ICE: có candidate nào gửi ngay candidate đó (GĐ1 thì đợi gom đủ).

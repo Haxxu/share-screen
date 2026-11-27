@@ -61,3 +61,13 @@ Cài một lần: `scoop install cloudflared` (hoặc `winget install --id Cloud
 4. Chọn màn hình → Bắt đầu phát → Copy link → gửi bạn.
 5. Xem dòng "Đường kết nối": `srflx ↔ srflx` = P2P qua internet · `host ↔ host` = cùng mạng LAN · lỗi "NAT chặn" = cần TURN.
 6. Xong thì **Ctrl+C** terminal cloudflared → link chết ngay, không ai vào được nữa.
+
+## TURN cho người xem dùng 4G/5G (Cloudflare Realtime TURN)
+
+Chỉ cần khi P2P bị NAT chặn (thường gặp ở mạng di động). Wi-Fi nhà khác thường **không** cần.
+Giá: $0.05/GB **chỉ khi** video thật sự đi qua relay (~0.3 USD/giờ ở 15 Mbps). P2P trực tiếp vẫn miễn phí.
+
+1. Cloudflare dashboard → **Realtime → TURN** → tạo TURN key → lấy **Key ID** và **API token**.
+2. Copy `signaling/secrets.properties.example` thành `signaling/secrets.properties` rồi điền 2 giá trị đó (file đã gitignore).
+3. Chạy jar **từ thư mục gốc project** (để Spring Boot tìm thấy `signaling/secrets.properties`). Log sẽ in `TURN: Cloudflare (ttl 240 phút)`.
+4. Người xem trên 4G/5G: dòng "Đường kết nối" sẽ là `relay` = đang đi qua TURN.

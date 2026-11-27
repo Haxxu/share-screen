@@ -3,8 +3,8 @@ import { Observable, Subject } from 'rxjs';
 
 /** Tin server gửi xuống (DESIGN §5). */
 export type ServerMessage =
-  | { type: 'room-created'; code: string }
-  | { type: 'joined'; state: 'WAITING' | 'LIVE' }
+  | { type: 'room-created'; code: string; iceServers: RTCIceServer[] }
+  | { type: 'joined'; state: 'WAITING' | 'LIVE'; iceServers: RTCIceServer[] }
   | { type: 'viewer-joined' | 'viewer-left'; viewerId: string }
   | { type: 'offer' | 'answer'; from: string; data: RTCSessionDescriptionInit }
   | { type: 'ice-candidate'; from: string; data: RTCIceCandidateInit }

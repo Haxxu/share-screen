@@ -1,6 +1,7 @@
 package dev.screenshare.signaling.ws;
 
 import dev.screenshare.signaling.SignalingProperties;
+import dev.screenshare.signaling.ice.IceServerProvider;
 import dev.screenshare.signaling.room.Room;
 import dev.screenshare.signaling.room.RoomRegistry;
 import dev.screenshare.signaling.room.RoomRegistry.JoinResult;
@@ -42,11 +43,13 @@ public class SignalingHandler extends TextWebSocketHandler {
     private static final String ATTR_VIEWER = "viewerId";
 
     private final RoomRegistry rooms;
+    private final IceServerProvider ice;
     private final ObjectMapper json;
     private final int maxMessageBytes;
 
-    public SignalingHandler(RoomRegistry rooms, ObjectMapper json, SignalingProperties props) {
+    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice, ObjectMapper json, SignalingProperties props) {
         this.rooms = rooms;
+        this.ice = ice;
         this.json = json;
         this.maxMessageBytes = props.maxMessageBytes();
     }
@@ -99,7 +102,7 @@ public class SignalingHandler extends TextWebSocketHandler {
         // Idempotent (DESIGN #14): session này đã có phòng thì trả lại phòng cũ, không tạo thêm.
         Object existing = session.getAttributes().get(ATTR_ROOM);
         if (existing != null) {
-            send(session, Map.of("type", "room-created", "code", existing));
+            send(session, Map.of("type", "room-created", "code", existing, "iceServers", ice.iceServers()));
             return;
         }
         if (session.getAttributes().get(ATTR_ROLE) != null) {
@@ -110,7 +113,8 @@ public class SignalingHandler extends TextWebSocketHandler {
         session.getAttributes().put(ATTR_ROLE, "sharer");
         session.getAttributes().put(ATTR_ROOM, room.code());
         log.info("room {} created (rooms={})", mask(room.code()), rooms.size());
-        send(session, Map.of("type", "room-created", "code", room.code()));
+        // Credential TURN chỉ cấp cho người ĐÃ có phòng hợp lệ (sharer tạo phòng, viewer có đúng mã).
+        send(session, Map.of("type", "room-created", "code", room.code(), "iceServers", ice.iceServers()));
     }
 
     private void joinRoom(WebSocketSession session, Incoming msg) throws IOException {
@@ -138,7 +142,7 @@ public class SignalingHandler extends TextWebSocketHandler {
                 }
                 log.info("room {}: viewer joined{} (viewers={})", mask(room.code()),
                         replaced != null ? " (replaced old tab)" : "", room.viewers().size());
-                send(session, Map.of("type", "joined", "state", room.state().name()));
+                send(session, Map.of("type", "joined", "state", room.state().name(), "iceServers", ice.iceServers()));
                 send(room.sharer(), Map.of("type", "viewer-joined", "viewerId", msg.viewerId()));
             }
         }
