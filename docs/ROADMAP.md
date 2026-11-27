@@ -9,8 +9,8 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 **MVP**
 - [ ] Giai đoạn 0: Đo trước khi code (còn: lần đo 3, người xem đo lại bằng speed test)
 - [x] Giai đoạn D: High-level design MVP ([DESIGN.md](DESIGN.md))
-- [ ] Giai đoạn 1: WebRTC giữa 2 tab, chưa có server (+ spike âm thanh/echo). **Code xong**, còn: bạn chạy thử, làm bài Tự phá, ghi JOURNAL
-- [ ] Giai đoạn 2: Signaling server bằng Spring Boot
+- [ ] Giai đoạn 1: WebRTC giữa 2 tab, chưa có server. **Đã chạy được.** Còn: spike âm thanh/echo, ghi JOURNAL
+- [ ] Giai đoạn 2: Signaling server bằng Spring Boot. **Code xong, tự phá tự động đã pass** (xem dưới). Còn: bạn thử với màn hình thật, đóng tab Share giữa chừng, ghi JOURNAL
 - [ ] Giai đoạn 3: Qua internet
 - [ ] Giai đoạn 4: Lên 1440p60 và đo bằng số
 
@@ -44,6 +44,13 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - **Review gì:** mã phòng sinh bằng `SecureRandom`, đủ dài; tối đa `maxViewers` (config, MVP = 1), kiểm tra atomic; xoá phòng khi WebSocket đóng; không gửi qua cùng session từ nhiều luồng; chặn tin sai định dạng / quá lớn.
 - **Học sâu:** WebSocket khác HTTP; thread safety, `ConcurrentHashMap`; lifecycle WebSocket session trong Spring.
 - **Tự phá:** mở 3 tab xem; tắt tab chia sẻ giữa chừng; gửi tin rác; thử đoán mã phòng.
+- **Kết quả tự phá (2026-11-27, test tự động bằng sharer giả):**
+  - Viewer thứ 2 (khác `viewerId`) → `ROOM_FULL` ✅ · Cùng `viewerId` mở tab mới → tab cũ đóng video, tab mới xem tiếp ✅ (đã sửa 1 bug: tab cũ vẫn giữ video)
+  - Mã sai / mã ngắn → `ROOM_NOT_FOUND` ✅ · Ký tự lạ → `BAD_MESSAGE` ✅ · Rác → `BAD_JSON` / `UNKNOWN_TYPE` ✅ · Tin 100 KB → đóng 1009 ✅
+  - Origin lạ → 403 ✅ · F5 `/view/{code}` → 200 ✅ · `create-room` 2 lần → cùng 1 phòng ✅
+  - **Tắt Spring Boot khi đang xem → video vẫn chạy 30fps** ✅ (DESIGN #18)
+  - Test race: 50 luồng join cùng lúc, chạy 20 lần → luôn đúng 1 người vào ✅
+  - Chưa test: đóng tab Share thật giữa chừng (cần màn hình thật)
 - **Xong khi:** người xem nhập mã là xem được; các bài tự phá đều xử lý đúng.
 
 ## Giai đoạn 3: Qua internet

@@ -1,40 +1,36 @@
 <h1>Xem màn hình</h1>
 <p class="muted">
-  Bước: <b>{{ step() }}</b> · Kết nối: <b>{{ connectionState() }}</b>
+  Signaling: <b>{{ signaling.state() }}</b> · Bước: <b>{{ phase() }}</b> · WebRTC: <b>{{ connectionState() }}</b>
   @if (resolution()) {
     · Độ phân giải: <b>{{ resolution() }}</b>
   }
 </p>
 
-@if (error()) {
-  <p class="error">{{ error() }}</p>
+@switch (phase()) {
+  @case ('no-code') {
+    <section>
+      <h2>Nhập mã phòng hoặc dán link</h2>
+      <div class="actions">
+        <input #codeInput class="mono link" placeholder="https://…/view/abc… hoặc abc…" />
+        <button (click)="goToRoom(codeInput.value)">Vào phòng</button>
+      </div>
+    </section>
+  }
+  @case ('joining') {
+    <p class="muted">Đang vào phòng…</p>
+  }
+  @case ('waiting') {
+    <p class="muted">Đã vào phòng. Đang chờ người chia sẻ bấm "Bắt đầu phát"…</p>
+  }
+  @case ('connecting') {
+    <p class="muted">Đang kết nối video…</p>
+  }
+  @case ('ended') {
+    <p class="error">{{ message() }}</p>
+  }
 }
 
-@if (step() === 'idle') {
-  <section>
-    <h2>1. Dán offer từ tab Share</h2>
-    <textarea rows="6" [value]="offerText()" (input)="offerText.set($any($event.target).value)"
-      placeholder='{"type":"offer","sdp":"..."}'></textarea>
-    <button (click)="createAnswer()" [disabled]="!offerText()">Tạo answer</button>
-  </section>
-}
-
-@if (step() === 'gathering') {
-  <p class="muted">Đang gom ICE candidate…</p>
-}
-
-@if (answerText() && step() !== 'connected') {
-  <section>
-    <h2>2. Copy answer → dán vào tab Share</h2>
-    <textarea readonly rows="6" [value]="answerText()"></textarea>
-    <button (click)="copy(answerText())">Copy answer</button>
-    <p class="muted">
-      Video <b>chưa</b> hiện ở bước này. Quay lại tab Share → dán answer → bấm <b>Kết nối</b>, video sẽ hiện ở đây.
-    </p>
-  </section>
-}
-
-@if (remoteStream() && step() === 'connected') {
+@if (remoteStream() && phase() === 'watching') {
   <section>
     <!-- Chrome chặn autoplay có tiếng → bắt đầu muted, người xem tự bấm bật tiếng -->
     <video #video class="remote" [appSrcObject]="remoteStream()" autoplay playsinline controls
@@ -42,7 +38,6 @@
     <div class="actions">
       <button (click)="muted.set(!muted())">{{ muted() ? 'Bật tiếng' : 'Tắt tiếng' }}</button>
       <button (click)="video.requestFullscreen()">Toàn màn hình</button>
-      <button class="danger" (click)="reset()">Ngắt</button>
     </div>
   </section>
 }

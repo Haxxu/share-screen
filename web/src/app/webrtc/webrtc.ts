@@ -1,53 +1,43 @@
 /**
- * Helper WebRTC dùng chung cho trang Share và View (GĐ1: chưa có signaling server).
+ * Helper WebRTC dùng chung cho trang Share và View.
+ * GĐ1 dùng non-trickle ICE + copy/paste SDP (xem git history). GĐ2: trickle ICE qua WebSocket.
  */
 
-/** GĐ1 chạy 2 tab trên cùng máy nên không cần STUN/TURN. GĐ3 sẽ thêm STUN. */
+/** Vẫn chạy trên cùng máy/LAN nên chưa cần STUN/TURN. GĐ3 sẽ thêm STUN. */
 export const RTC_CONFIG: RTCConfiguration = { iceServers: [] };
 
 /**
- * Đợi ICE gathering xong để SDP chứa đủ mọi candidate ("non-trickle ICE").
+ * Một RTCPeerConnection + hàng đợi ICE candidate.
  *
- * Vì sao: GĐ1 copy/paste tay. Nếu gửi candidate dần dần (trickle), bạn phải copy
- * thêm nhiều lần nữa. Đợi gom đủ → chỉ copy đúng 2 lần: offer và answer.
- * GĐ2 có WebSocket thì chuyển sang trickle ICE để kết nối nhanh hơn.
+ * Vì sao cần hàng đợi (DESIGN #15): GĐ2 dùng trickle ICE, candidate có thể tới TRƯỚC khi
+ * setRemoteDescription chạy xong (nó là async). addIceCandidate lúc đó sẽ ném lỗi
+ * "remote description was null" → giữ candidate lại, áp dụng sau khi có remote description.
  */
-export function waitForIceGatheringComplete(pc: RTCPeerConnection, timeoutMs = 5000): Promise<void> {
-  if (pc.iceGatheringState === 'complete') return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      pc.removeEventListener('icegatheringstatechange', onChange);
-      resolve();
-    };
-    const onChange = () => {
-      if (pc.iceGatheringState === 'complete') done();
-    };
-    // Timeout: có mạng gather rất lâu (adapter ảo, VPN...). Hết giờ thì dùng những candidate đã có.
-    const timer = setTimeout(done, timeoutMs);
-    pc.addEventListener('icegatheringstatechange', onChange);
-  });
-}
+export class PeerLink {
+  readonly pc = new RTCPeerConnection(RTC_CONFIG);
+  private pending: RTCIceCandidateInit[] = [];
 
-/** Chuyển SDP sang text để copy. Giữ dạng JSON để bạn đọc được nội dung SDP. */
-export function serializeDescription(desc: RTCSessionDescription | null): string {
-  if (!desc) return '';
-  return JSON.stringify({ type: desc.type, sdp: desc.sdp });
-}
+  async setRemoteDescription(desc: RTCSessionDescriptionInit): Promise<void> {
+    await this.pc.setRemoteDescription(desc);
+    const queued = this.pending;
+    this.pending = [];
+    for (const candidate of queued) {
+      await this.pc.addIceCandidate(candidate);
+    }
+  }
 
-/** Đọc text người dùng dán vào. Ném lỗi dễ hiểu nếu dán sai. */
-export function parseDescription(text: string, expected: RTCSdpType): RTCSessionDescriptionInit {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text.trim());
-  } catch {
-    throw new Error('Không đọc được: hãy dán nguyên văn đoạn JSON đã copy.');
+  async addIceCandidate(candidate: RTCIceCandidateInit): Promise<void> {
+    if (!this.pc.remoteDescription) {
+      this.pending.push(candidate);
+      return;
+    }
+    await this.pc.addIceCandidate(candidate);
   }
-  const desc = parsed as Partial<RTCSessionDescriptionInit>;
-  if (desc.type !== expected || typeof desc.sdp !== 'string') {
-    throw new Error(`Cần dán "${expected}", nhưng nhận được "${desc.type ?? 'không rõ'}".`);
+
+  close(): void {
+    this.pending = [];
+    this.pc.close();
   }
-  return { type: desc.type, sdp: desc.sdp };
 }
 
 /** Dừng mọi track: tắt thanh "đang chia sẻ" của Chrome và giải phóng encoder. */

@@ -1,93 +1,152 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { CLOSE_REPLACED, ServerMessage, SignalingService } from '../webrtc/signaling.service';
 import { SrcObjectDirective } from '../webrtc/src-object.directive';
-import { RTC_CONFIG, parseDescription, serializeDescription, waitForIceGatheringComplete } from '../webrtc/webrtc';
+import { PeerLink } from '../webrtc/webrtc';
 
-type Step = 'idle' | 'gathering' | 'answer-ready' | 'connected';
+type Phase = 'no-code' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'ended';
+
+/**
+ * Định danh người xem, lưu ở localStorage → mọi tab cùng trình duyệt dùng chung một id.
+ * Server dựa vào đó để "session mới thắng": mở tab thứ 2 thì tab cũ bị đóng (DESIGN #13).
+ */
+function getViewerId(): string {
+  const key = 'viewerId';
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = crypto.randomUUID().replaceAll('-', '');
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
 
 @Component({
   selector: 'app-view',
   imports: [SrcObjectDirective],
   templateUrl: './view.html',
+  providers: [SignalingService],
 })
-export class View {
-  protected readonly step = signal<Step>('idle');
-  protected readonly offerText = signal('');
-  protected readonly answerText = signal('');
+export class View implements OnInit {
+  /** Lấy từ URL /view/:code (withComponentInputBinding trong app.config). */
+  readonly code = input<string>();
+
+  protected readonly signaling = inject(SignalingService);
+  private readonly router = inject(Router);
+
+  protected readonly phase = signal<Phase>('joining');
   protected readonly remoteStream = signal<MediaStream | null>(null);
   protected readonly connectionState = signal<RTCPeerConnectionState | '-'>('-');
   protected readonly resolution = signal('');
   protected readonly muted = signal(true);
-  protected readonly error = signal('');
+  protected readonly message = signal('');
+  protected readonly replaced = computed(() => this.signaling.closeCode() === CLOSE_REPLACED);
 
-  private pc: RTCPeerConnection | null = null;
+  private peer: PeerLink | null = null;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.reset());
-  }
+    this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => void this.onMessage(m));
+    inject(DestroyRef).onDestroy(() => this.closePeer());
 
-  /** Dán offer → tạo answer → đợi gom đủ ICE → hiện answer để copy ngược lại tab Share. */
-  protected async createAnswer(): Promise<void> {
-    if (this.pc) return;
-    this.error.set('');
-
-    let offer: RTCSessionDescriptionInit;
-    try {
-      offer = parseDescription(this.offerText(), 'offer');
-    } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
-      return;
-    }
-
-    const pc = new RTCPeerConnection(RTC_CONFIG);
-    this.pc = pc;
-
-    // Track từ phía Share tới đây. e.streams[0] gom video + audio vào một MediaStream.
-    pc.addEventListener('track', (e) => this.remoteStream.set(e.streams[0] ?? new MediaStream([e.track])));
-
-    pc.addEventListener('connectionstatechange', () => {
-      this.connectionState.set(pc.connectionState);
-      if (pc.connectionState === 'connected') this.step.set('connected');
-      // Bên Share bấm Dừng / đóng tab → kết nối 'failed' hoặc 'closed' (sau vài giây) → dọn.
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        this.error.set('Mất kết nối với người chia sẻ.');
-        this.reset(false);
+    // Bị tab mới thay thế → phải tự đóng video ở tab này (DESIGN #13).
+    // Lưu ý: KHÔNG đóng video khi WebSocket rớt vì lý do khác: server chết thì video P2P vẫn chạy (#18).
+    effect(() => {
+      if (this.replaced()) {
+        untracked(() => {
+          this.closePeer();
+          this.end('Bạn đã mở phòng này ở một tab khác. Tab này đã ngắt.');
+        });
       }
     });
+  }
 
-    try {
-      this.step.set('gathering');
-      await pc.setRemoteDescription(offer);
-      await pc.setLocalDescription(); // tự tạo answer
-      await waitForIceGatheringComplete(pc);
-      if (this.pc !== pc) return;
-      this.answerText.set(serializeDescription(pc.localDescription));
-      this.step.set('answer-ready');
-    } catch (e) {
-      this.error.set(String(e));
-      this.reset(false);
+  ngOnInit(): void {
+    const code = this.code();
+    if (!code) {
+      this.phase.set('no-code');
+      return;
     }
+    void this.join(code);
+  }
+
+  private async join(code: string): Promise<void> {
+    try {
+      await this.signaling.connect();
+      this.signaling.send({ type: 'join-room', code, viewerId: getViewerId() });
+    } catch (e) {
+      this.end(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  private async onMessage(msg: ServerMessage): Promise<void> {
+    switch (msg.type) {
+      case 'joined':
+        // LIVE: sharer sẽ tự gửi offer khi nhận "viewer-joined". Mình chỉ cần đợi.
+        this.phase.set(msg.state === 'LIVE' ? 'connecting' : 'waiting');
+        break;
+      case 'stream-started':
+        this.phase.set('connecting');
+        break;
+      case 'offer':
+        await this.acceptOffer(msg.data);
+        break;
+      case 'ice-candidate':
+        await this.peer?.addIceCandidate(msg.data);
+        break;
+      case 'stream-stopped':
+        this.closePeer();
+        this.phase.set('waiting');
+        break;
+      case 'room-closed':
+        this.closePeer();
+        this.end('Người chia sẻ đã đóng phòng.');
+        break;
+      case 'error':
+        this.end(`${msg.message} (${msg.code})`);
+        break;
+    }
+  }
+
+  private async acceptOffer(offer: RTCSessionDescriptionInit): Promise<void> {
+    this.closePeer(); // offer mới (sharer bắt đầu lại) → bỏ kết nối cũ, chỉ giữ 1 peer
+    const peer = new PeerLink();
+    this.peer = peer;
+    this.phase.set('connecting');
+
+    peer.pc.addEventListener('track', (e) => this.remoteStream.set(e.streams[0] ?? new MediaStream([e.track])));
+    peer.pc.addEventListener('icecandidate', (e) => {
+      // Viewer chỉ gửi cho sharer, nên không cần "to".
+      if (e.candidate) this.signaling.send({ type: 'ice-candidate', data: e.candidate.toJSON() });
+    });
+    peer.pc.addEventListener('connectionstatechange', () => {
+      this.connectionState.set(peer.pc.connectionState);
+      if (peer.pc.connectionState === 'connected') this.phase.set('watching');
+    });
+
+    await peer.setRemoteDescription(offer);
+    await peer.pc.setLocalDescription();
+    this.signaling.send({ type: 'answer', data: peer.pc.localDescription!.toJSON() });
+  }
+
+  private closePeer(): void {
+    this.peer?.close();
+    this.peer = null;
+    this.remoteStream.set(null);
+    this.resolution.set('');
+    this.connectionState.set('-');
+  }
+
+  private end(message: string): void {
+    this.message.set(message);
+    this.phase.set('ended');
+  }
+
+  protected goToRoom(code: string): void {
+    const trimmed = code.trim().split('/').pop();
+    if (trimmed) void this.router.navigate(['/view', trimmed]); // route khác → component mới → ngOnInit join
   }
 
   protected onVideoResize(video: HTMLVideoElement): void {
     this.resolution.set(`${video.videoWidth}×${video.videoHeight}`);
-  }
-
-  protected async copy(text: string): Promise<void> {
-    await navigator.clipboard.writeText(text);
-  }
-
-  /** Đóng kết nối. Giữ lại thông báo lỗi nếu clearError = false. */
-  protected reset(clearError = true): void {
-    this.pc?.close();
-    this.pc = null;
-    this.remoteStream.set(null);
-    this.answerText.set('');
-    this.resolution.set('');
-    this.connectionState.set('-');
-    this.step.set('idle');
-    if (clearError) {
-      this.error.set('');
-      this.offerText.set('');
-    }
   }
 }

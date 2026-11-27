@@ -1,26 +1,46 @@
 <h1>Chia sẻ màn hình</h1>
 <p class="muted">
-  Bước: <b>{{ step() }}</b> · Kết nối: <b>{{ connectionState() }}</b>
+  Signaling: <b>{{ signaling.state() }}</b> · Trạng thái: <b>{{ live() ? 'ĐANG PHÁT' : 'chưa phát' }}</b>
 </p>
-
-@if (step() !== 'idle' && step() !== 'connected') {
-  <p class="muted">⚠️ Giữ nguyên tab này. Mở trang View ở <b>tab khác</b> (link "View ↗" ở trên). Chuyển trang ở đây sẽ dừng chia sẻ.</p>
-}
 
 @if (error()) {
   <p class="error">{{ error() }}</p>
 }
+@if (signaling.state() === 'closed' && roomCode()) {
+  <p class="error">Mất kết nối signaling server. Video đang phát vẫn chạy, nhưng người mới không vào được. Tải lại trang để mở phòng mới.</p>
+}
+
+@if (roomCode()) {
+  <section>
+    <h2>Link cho người xem</h2>
+    <div class="actions">
+      <input class="mono link" readonly [value]="viewLink()" />
+      <button (click)="copyLink()">{{ copied() ? 'Đã copy ✓' : 'Copy link' }}</button>
+    </div>
+    <p class="muted">Gửi link này cho bạn (qua Discord). Ai có link là xem được, đừng đăng công khai.</p>
+  </section>
+} @else {
+  <p class="muted">Đang tạo phòng…</p>
+}
 
 <div class="actions">
-  <button (click)="pickScreen()" [disabled]="step() !== 'idle'">1. Chọn màn hình</button>
-  <button (click)="createOffer()" [disabled]="step() !== 'preview'">2. Tạo offer</button>
-  <button class="danger" (click)="stop()" [disabled]="step() === 'idle'">Dừng</button>
+  <button (click)="pickScreen()" [disabled]="!!stream()">1. Chọn màn hình</button>
+  <button (click)="startSharing()" [disabled]="!stream() || live()">2. Bắt đầu phát</button>
+  <button class="danger" (click)="stopSharing()" [disabled]="!stream()">Dừng</button>
 </div>
+
+<section>
+  <h2>Người xem ({{ viewers().length }})</h2>
+  @for (v of viewers(); track v.id) {
+    <p class="mono">{{ v.id.slice(0, 8) }}… · {{ v.state }}</p>
+  } @empty {
+    <p class="muted">Chưa có ai.</p>
+  }
+</section>
 
 @if (stream()) {
   <section>
     <h2>Preview (chỉ bạn thấy)</h2>
-    <!-- muted: preview không phát tiếng ra loa, tránh tiếng vọng lại chính nó -->
     <video class="preview" [appSrcObject]="stream()" autoplay playsinline [muted]="true"></video>
     <ul class="mono">
       @for (info of trackInfo(); track info) {
@@ -33,27 +53,4 @@
       </p>
     }
   </section>
-}
-
-@if (step() === 'gathering') {
-  <p class="muted">Đang gom ICE candidate…</p>
-}
-
-@if (offerText()) {
-  <section>
-    <h2>3. Copy offer → dán vào tab View</h2>
-    <textarea readonly rows="6" [value]="offerText()"></textarea>
-    <button (click)="copy(offerText())">Copy offer</button>
-  </section>
-
-  <section>
-    <h2>4. Dán answer từ tab View</h2>
-    <textarea rows="6" [value]="answerText()" (input)="answerText.set($any($event.target).value)"
-      placeholder='{"type":"answer","sdp":"..."}'></textarea>
-    <button (click)="applyAnswer()" [disabled]="!answerText() || step() === 'connected'">Kết nối</button>
-  </section>
-}
-
-@if (step() === 'connected') {
-  <p class="ok">Đã kết nối. Mở <code>chrome://webrtc-internals</code> để xem chi tiết.</p>
 }

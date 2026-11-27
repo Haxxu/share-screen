@@ -3,7 +3,7 @@
 App share màn hình 1440p60 cho bạn bè xem qua trình duyệt, thay cho Discord free (720p30).
 Đồng thời là project **học system design qua project thật**.
 
-**Đang ở:** Giai đoạn 0 (đo) + Design MVP. Chưa có code.
+**Đang ở:** Giai đoạn 2 (signaling server Spring Boot). Chạy trên localhost, chưa qua internet.
 
 ## Đọc theo thứ tự này
 
@@ -20,20 +20,33 @@ App share màn hình 1440p60 cho bạn bè xem qua trình duyệt, thay cho Disc
 
 Spring Boot chỉ **giới thiệu** 2 trình duyệt với nhau qua WebSocket (control plane). Video đi **thẳng P2P** bằng UDP (media plane), không qua server. Chi tiết xem [DESIGN.md §4](docs/DESIGN.md).
 
-## Chạy (GĐ1: 2 tab trên cùng máy, copy/paste SDP)
+## Chạy (GĐ2: Spring Boot phục vụ cả trang web lẫn signaling)
 
-Node được cài bằng `fnm`. Nếu terminal báo không có `node`, chạy dòng đầu tiên trước.
+Cần: Node 22 (cài bằng `fnm`), JDK 21. Nếu terminal không có `node`, chạy dòng này trước:
 
 ```powershell
 fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression; fnm use 22
 ```
 
+**Build và chạy** (1 cổng duy nhất là 8080):
+
 ```powershell
-cd web; npm start
+cd web; npm run build; cd ..
 ```
 
-1. Tab 1 mở `http://localhost:4200/share` → **Chọn màn hình** → xem preview → **Tạo offer** → **Copy offer**.
-2. Tab 2 mở `http://localhost:4200/view` → dán offer → **Tạo answer** → **Copy answer**.
-3. Quay lại tab 1 → dán answer → **Kết nối**. Tab 2 hiện màn hình.
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot"; cd signaling; .\mvnw.cmd -DskipTests clean package; cd ..
+```
+
+```powershell
+& "$env:JAVA_HOME\bin\java.exe" -jar signaling\target\signaling-0.0.1-SNAPSHOT.jar
+```
+
+1. Mở `http://localhost:8080/share` → **Chọn màn hình** → xem preview → **Bắt đầu phát**.
+2. Bấm **Copy link**, mở link đó ở tab khác (hoặc trình duyệt khác). Video tự hiện.
 
 Muốn có âm thanh: share **cả màn hình** hoặc **một tab** và tick "Chia sẻ âm thanh hệ thống".
+
+**Khi sửa giao diện** (hot reload): chạy jar như trên, rồi ở terminal khác `cd web; npm start` và mở `http://localhost:4200/share`. `/ws` được proxy sang 8080 (`web/proxy.conf.json`).
+
+**Test backend:** `cd signaling; .\mvnw.cmd test`

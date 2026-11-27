@@ -318,25 +318,27 @@ sequenceDiagram
 
 ---
 
-## 5. API / protocol (bản nháp, chốt ở GĐ2)
+## 5. API / protocol (đã chốt ở GĐ2, code: `SignalingHandler.java`, `signaling.service.ts`)
 
-**HTTP:** chỉ phục vụ file tĩnh Angular (`/`, `/share`, `/view/{code}`). Chưa có REST API.
+**HTTP:** chỉ phục vụ file tĩnh Angular (`/`, `/share`, `/view`, `/view/{code}` → `index.html`). Chưa có REST API.
 
-**WebSocket `/ws`:** mọi tin là JSON `{ "type": "...", ... }`, tối đa **64 KB** (SDP thường vài KB).
+**WebSocket `/ws`:** mọi tin là JSON `{ "type": "...", ... }`, tối đa **64 KB** (vượt → đóng 1009). Origin phải nằm trong `signaling.allowed-origins` (sai → 403).
 
 | type | Chiều | Payload | Ghi chú |
 |---|---|---|---|
-| `create-room` | S → B | – | Chỉ sharer |
-| `room-created` | B → S | `code` | |
+| `create-room` | S → B | – | Gửi 2 lần → trả lại cùng phòng (idempotent) |
+| `room-created` | B → S | `code` | 22 ký tự base64url, 128 bit |
 | `join-room` | V → B | `code`, `viewerId` | `viewerId` lưu ở localStorage (#13) |
 | `joined` | B → V | `state` (WAITING/LIVE) | |
 | `viewer-joined` / `viewer-left` | B → S | `viewerId` | |
-| `offer` / `answer` | S ↔ V (qua B) | `to`/`from`, `sdp` | B chỉ chuyển tiếp, không đọc nội dung SDP |
-| `ice-candidate` | S ↔ V (qua B) | `to`/`from`, `candidate` | |
-| `stream-started` / `stream-stopped` | S → B → V | – | |
-| `error` | B → * | `code`, `message` | Room không tồn tại, đầy, tin sai định dạng… |
+| `offer` / `answer` / `ice-candidate` | S → B: `to`, `data` · V → B: `data` | B → nhận: `from`, `data` | B chỉ chuyển tiếp, không đọc SDP. Viewer chỉ gửi được cho sharer |
+| `stream-started` / `stream-stopped` | S → B → V | – | Chỉ sharer được gửi |
+| `room-closed` | B → V | – | Sharer đóng WebSocket |
+| `error` | B → * | `code`, `message` | `ROOM_NOT_FOUND`, `ROOM_FULL`, `BAD_JSON`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `BAD_ROLE`, `NOT_IN_ROOM`, `NO_TARGET`, `TOO_LARGE` |
 
-Quy tắc server: phòng đầy (`maxViewers`) → `error`. Cùng `viewerId` join lại → **đóng session cũ** (#13). Sharer đóng WebSocket → xoá phòng, báo viewer.
+**Mã đóng WebSocket:** `4001 replaced` = tab này bị tab mới của cùng `viewerId` thay thế → viewer tự đóng video.
+
+Quy tắc server: phòng đầy (`maxViewers`) → `ROOM_FULL`. Cùng `viewerId` join lại → **đóng session cũ** (#13). Sharer đóng WebSocket → xoá phòng, báo `room-closed`. Sharer bấm Dừng → phòng vẫn còn, viewer về WAITING.
 
 ---
 

@@ -16,3 +16,4 @@ button:disabled { opacity: .4; cursor: default; }
 button.danger { background: var(--danger); }
 video { width: 100%; background: #000; border-radius: 6px; }
 video.preview { max-height: 40vh; object-fit: contain; }
+input.link { flex: 1; min-width: 0; background: #0b0d10; color: var(--fg); border: 1px solid #2a2f36; border-radius: 6px; padding: 8px; }
