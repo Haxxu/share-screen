@@ -11,6 +11,9 @@ import {
 
 type Step = 'idle' | 'preview' | 'gathering' | 'waiting-answer' | 'connected';
 
+const MAX_VIDEO_BITRATE = 15_000_000; // 15 Mbps
+const MAX_FRAMERATE = 60;
+
 @Component({
   selector: 'app-share',
   imports: [SrcObjectDirective],
@@ -95,9 +98,25 @@ export class Share {
     try {
       const answer = parseDescription(this.answerText(), 'answer');
       await this.pc.setRemoteDescription(answer);
+      await this.applyEncodingLimits(this.pc);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /**
+   * Nâng trần bitrate mặc định (~2.5 Mbps) của Chrome. Baseline GĐ1: 2K nhưng 0.02 bit/pixel → mờ.
+   * ⚠️ Số đặt tay, chỉ đúng trên localhost. Qua internet phải ≤ 65% đoạn hẹp nhất (DESIGN §3).
+   * GĐ4 sẽ chuyển thành cấu hình + đo bằng getStats().
+   */
+  private async applyEncodingLimits(pc: RTCPeerConnection): Promise<void> {
+    const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+    if (!sender) return;
+    const params = sender.getParameters();
+    if (!params.encodings?.length) return; // chưa negotiate xong thì encodings có thể rỗng
+    params.encodings[0].maxBitrate = MAX_VIDEO_BITRATE;
+    params.encodings[0].maxFramerate = MAX_FRAMERATE;
+    await sender.setParameters(params);
   }
 
   protected async copy(text: string): Promise<void> {

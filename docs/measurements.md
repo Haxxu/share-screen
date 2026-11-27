@@ -18,5 +18,15 @@ Quy tắc: đo buổi tối, 3 lần, **lấy số thấp nhất**. "Loaded" = l
 |---|---|---|---|---|---|---|---|
 | 1 | ? | ? | "8 MB" → giả định 8 MB/s ≈ 64 Mbps ⚠️ cần speed test (Mbps) xác nhận | ? | ? | ? | ? |
 
+## GĐ1 baseline: localhost, 2 tab, chưa chỉnh gì (2026-11-27 20:12)
+
+Nguồn: `chrome://webrtc-internals`, outbound-rtp video.
+
+| Độ phân giải | fps | Bitrate | targetBitrate | Codec | Encoder | QP trung bình | qualityLimitation |
+|---|---|---|---|---|---|---|---|
+| 2560×1440 | 35 (mục tiêu 60) | 2.49 Mbps | 2.49 Mbps | VP8 | libvpx (CPU) | ~67 / 127 | `none` (trước đó `bandwidth` 28.7 s lúc khởi động) |
+
+Nhận xét: bitrate dính trần mặc định khoảng 2.5 Mbps → ~0.02 bit/pixel (cần 0.05–0.09) → mờ. Encode 4.2 ms/frame → CPU chưa phải nút cổ chai.
+
 ### Kết luận
 > Upload của tôi là ___ Mbps (min của 3 lần), mục tiêu là ___ với `maxBitrate` ≤ ___ Mbps.
