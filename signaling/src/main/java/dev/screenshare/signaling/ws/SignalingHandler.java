@@ -6,6 +6,12 @@ import dev.screenshare.signaling.ice.IceServerProvider;
 import dev.screenshare.signaling.room.Room;
 import dev.screenshare.signaling.room.RoomRegistry;
 import dev.screenshare.signaling.room.RoomRegistry.JoinResult;
+import dev.screenshare.signaling.room.RoomRegistry.ResumeResult;
+import jakarta.annotation.PreDestroy;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,6 +19,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -53,7 +60,18 @@ public class SignalingHandler extends TextWebSocketHandler {
     private final ObjectMapper json;
     private final int maxMessageBytes;
 
-    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice, ShareAuth auth, ObjectMapper json, SignalingProperties props) {
+    /** Giữ phòng bao lâu sau khi sharer rớt kết nối (GĐ6). */
+    private final Duration roomGrace;
+    /** Một luồng nền để hẹn giờ xoá phòng bị bỏ. Daemon: không giữ JVM sống khi tắt app. */
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "room-grace");
+        t.setDaemon(true);
+        return t;
+    });
+
+    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice, ShareAuth auth, ObjectMapper json,
+            SignalingProperties props, @Value("${signaling.room-grace:60s}") Duration roomGrace) {
+        this.roomGrace = roomGrace;
         this.rooms = rooms;
         this.ice = ice;
         this.auth = auth;
@@ -62,7 +80,8 @@ public class SignalingHandler extends TextWebSocketHandler {
     }
 
     /** Tin client gửi lên. Field nào không dùng thì null. */
-    record Incoming(String type, String code, String viewerId, String to, String password, JsonNode data) {}
+    record Incoming(String type, String code, String viewerId, String to, String password, String ownerToken,
+            Boolean connected, JsonNode data) {}
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
@@ -97,6 +116,7 @@ public class SignalingHandler extends TextWebSocketHandler {
             // Keepalive: giữ WebSocket không bị proxy/tunnel đóng vì "rảnh" (xem signaling.service.ts).
             case "ping" -> send(session, Map.of("type", "pong"));
             case "create-room" -> createRoom(session, msg);
+            case "resume-room" -> resumeRoom(session, msg);
             case "join-room" -> joinRoom(session, msg);
             case "offer", "answer", "ice-candidate" -> relay(session, msg);
             case "stream-started" -> setStreamState(session, Room.State.LIVE, "stream-started");
@@ -107,9 +127,9 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     private void createRoom(WebSocketSession session, Incoming msg) throws IOException {
         // Idempotent (DESIGN #14): session này đã có phòng thì trả lại phòng cũ, không tạo thêm.
-        Object existing = session.getAttributes().get(ATTR_ROOM);
-        if (existing != null) {
-            send(session, Map.of("type", "room-created", "code", existing, "iceServers", ice.iceServers()));
+        Optional<Room> existing = roomOf(session);
+        if (existing.isPresent() && "sharer".equals(session.getAttributes().get(ATTR_ROLE))) {
+            sendRoomCreated(session, existing.get(), false);
             return;
         }
         if (session.getAttributes().get(ATTR_ROLE) != null) {
@@ -123,8 +143,64 @@ public class SignalingHandler extends TextWebSocketHandler {
         session.getAttributes().put(ATTR_ROLE, "sharer");
         session.getAttributes().put(ATTR_ROOM, room.code());
         log.info("room {} created (rooms={})", mask(room.code()), rooms.size());
-        // Credential TURN chỉ cấp cho người ĐÃ có phòng hợp lệ (sharer tạo phòng, viewer có đúng mã).
-        send(session, Map.of("type", "room-created", "code", room.code(), "iceServers", ice.iceServers()));
+        sendRoomCreated(session, room, false);
+    }
+
+    /**
+     * GĐ6: sharer quay lại sau khi rớt WebSocket (mạng chập chờn, F5 trang Share, server restart).
+     *  - Phòng còn (trong 60 s chờ) + đúng owner token → lấy lại quyền sharer, viewer không bị đá ra.
+     *  - Phòng không còn (server restart) → tạo lại ĐÚNG mã cũ, cần mật khẩu như tạo phòng mới.
+     *    Nhờ vậy link người xem đang cầm vẫn dùng được.
+     */
+    private void resumeRoom(WebSocketSession session, Incoming msg) throws IOException {
+        if (session.getAttributes().get(ATTR_ROLE) != null) {
+            sendError(session, "BAD_ROLE", "Session này đã có vai trò");
+            return;
+        }
+        if (!isId(msg.code()) || !isId(msg.ownerToken())) {
+            sendError(session, "BAD_MESSAGE", "code/ownerToken không hợp lệ");
+            return;
+        }
+
+        Room room;
+        boolean recreated = false;
+        switch (rooms.resume(msg.code(), msg.ownerToken(), session)) {
+            case ResumeResult.Resumed(Room r) -> room = r;
+            case ResumeResult.Denied d -> {
+                sendError(session, "RESUME_DENIED", "Không lấy lại được phòng này");
+                return;
+            }
+            case ResumeResult.NotFound nf -> {
+                if (!authorize(session, msg.password())) return;
+                Optional<Room> fresh = rooms.recreate(msg.code(), msg.ownerToken(), session);
+                if (fresh.isEmpty()) {
+                    sendError(session, "RESUME_DENIED", "Không lấy lại được phòng này");
+                    return;
+                }
+                room = fresh.get();
+                recreated = true;
+            }
+        }
+
+        session.getAttributes().put(ATTR_ROLE, "sharer");
+        session.getAttributes().put(ATTR_ROOM, room.code());
+        log.info("room {} {} (rooms={})", mask(room.code()), recreated ? "re-created" : "resumed", rooms.size());
+        sendRoomCreated(session, room, true);
+        // Báo lại danh sách viewer đang ở trong phòng: sharer tự quyết ai cần kết nối lại, ai vẫn đang xem tốt.
+        for (String viewerId : room.viewers().keySet()) {
+            send(session, Map.of("type", "viewer-joined", "viewerId", viewerId));
+        }
+    }
+
+    /** Credential TURN chỉ cấp cho người ĐÃ có phòng hợp lệ (sharer tạo phòng, viewer có đúng mã). */
+    private void sendRoomCreated(WebSocketSession session, Room room, boolean resumed) throws IOException {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("type", "room-created");
+        out.put("code", room.code());
+        out.put("ownerToken", room.ownerToken());
+        out.put("resumed", resumed);
+        out.put("iceServers", ice.iceServers());
+        send(session, out);
     }
 
     /** Kiểm tra mật khẩu Share (GĐ5). Sai quá 3 lần trên 1 kết nối → ngắt kết nối. */
@@ -172,7 +248,13 @@ public class SignalingHandler extends TextWebSocketHandler {
                 log.info("room {}: viewer joined{} (viewers={})", mask(room.code()),
                         replaced != null ? " (replaced old tab)" : "", room.viewers().size());
                 send(session, Map.of("type", "joined", "state", room.state().name(), "iceServers", ice.iceServers()));
-                send(room.sharer(), Map.of("type", "viewer-joined", "viewerId", msg.viewerId()));
+                // connected = viewer báo "video của tôi vẫn đang chạy" (chỉ WebSocket vừa nối lại) → sharer
+                // không cần tạo kết nối mới. Sharer đang mất kết nối (null) → sẽ nhận danh sách khi resume.
+                WebSocketSession sharer = room.sharer();
+                if (sharer != null) {
+                    send(sharer, Map.of("type", "viewer-joined", "viewerId", msg.viewerId(),
+                            "connected", Boolean.TRUE.equals(msg.connected())));
+                }
             }
         }
     }
@@ -233,20 +315,35 @@ public class SignalingHandler extends TextWebSocketHandler {
 
         WebSocketSession session = safe(raw);
         if ("sharer".equals(role)) {
-            // Sharer đi → xoá phòng, báo mọi viewer (DESIGN #20). Video P2P đang chạy sẽ tự đứt
-            // vì sharer cũng đã đóng peer connection.
-            Optional<Room> closed = rooms.close(code, session);
-            for (WebSocketSession viewer : closed.map(r -> r.viewers().values()).orElseGet(java.util.List::of)) {
-                send(viewer, Map.of("type", "room-closed"));
+            // GĐ6: KHÔNG xoá phòng ngay. Có thể chỉ là mạng chập chờn hoặc F5 → giữ phòng một lúc để sharer
+            // quay lại (resume-room). Video P2P đang chạy không phụ thuộc WebSocket nên vẫn tiếp tục (#18).
+            if (rooms.detachSharer(code, session)) {
+                log.info("room {}: sharer disconnected, giữ phòng {} giây", mask(code), roomGrace.toSeconds());
+                scheduler.schedule(() -> closeAbandoned(code), roomGrace.toMillis(), TimeUnit.MILLISECONDS);
             }
-            closed.ifPresent(r -> log.info("room {} closed (rooms={})", mask(code), rooms.size()));
         } else if ("viewer".equals(role)) {
             String viewerId = (String) raw.getAttributes().get(ATTR_VIEWER);
             if (rooms.leave(code, viewerId, session)) {
-                rooms.find(code).ifPresent(r -> sendQuietly(r.sharer(), Map.of("type", "viewer-left", "viewerId", viewerId)));
+                rooms.find(code).map(Room::sharer)
+                        .ifPresent(s -> sendQuietly(s, Map.of("type", "viewer-left", "viewerId", viewerId)));
                 log.info("room {}: viewer left", mask(code));
             }
         }
+    }
+
+    /** Hết thời gian chờ: sharer vẫn chưa quay lại → xoá phòng thật, báo viewer. */
+    private void closeAbandoned(String code) {
+        rooms.closeIfAbandoned(code).ifPresent(room -> {
+            log.info("room {} closed: sharer không quay lại (rooms={})", mask(code), rooms.size());
+            for (WebSocketSession viewer : room.viewers().values()) {
+                sendQuietly(viewer, Map.of("type", "room-closed"));
+            }
+        });
+    }
+
+    @PreDestroy
+    void shutdown() {
+        scheduler.shutdownNow();
     }
 
     @Override

@@ -16,7 +16,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 
 **V2**
 - [ ] Giai đoạn 5: Đóng gói, chỉ bật khi dùng, bảo mật. **Xong:** `start.bat` một lệnh bật/tắt (Job Object), server chỉ nghe 127.0.0.1, sửa cache index.html, mật khẩu trang Share (backend, isEqual, khoá khi đoán). Còn: bạn đặt mật khẩu thật, ghi JOURNAL
-- [ ] Giai đoạn 6: Chịu lỗi khi rớt mạng
+- [ ] Giai đoạn 6: Chịu lỗi khi rớt mạng. **Code xong, tự phá đã pass:** tắt server khi đang xem (video không đứt, phòng tạo lại đúng mã), F5 trang Share (giữ phòng + link), ICE restart, P2P chết hẳn → viewer tự nối lại trong ~20 s. Còn: thử thật với rút dây mạng / đổi Wi-Fi, ghi JOURNAL
 
 ---
 

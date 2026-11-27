@@ -54,7 +54,14 @@ export class PeerLink {
   readonly pc: RTCPeerConnection;
   private pending: RTCIceCandidateInit[] = [];
 
-  constructor(iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS) {
+  /**
+   * @param gen thế hệ của kết nối (GĐ6): tăng mỗi lần tạo kết nối mới. Tin signaling mang gen khác
+   *            với kết nối hiện tại là tin của kết nối CŨ → bỏ qua.
+   */
+  constructor(
+    iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS,
+    readonly gen = 0,
+  ) {
     this.pc = new RTCPeerConnection({ iceServers });
   }
 

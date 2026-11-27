@@ -340,6 +340,13 @@ sequenceDiagram
 
 **Mật khẩu Share (GĐ5):** `create-room` có thêm field `password` khi server bật `signaling.share-password`. Lỗi: `AUTH_REQUIRED`, `AUTH_FAILED`, `AUTH_LOCKED`. Viewer không cần mật khẩu.
 
+**Tự hồi phục (GĐ6):**
+- `room-created` có thêm `ownerToken` (128 bit, chỉ sharer biết) và `resumed`.
+- `resume-room` {`code`, `ownerToken`, `password`?}: sharer lấy lại phòng sau khi rớt WebSocket. Phòng được giữ `signaling.room-grace` (60 s) sau khi sharer rớt. Phòng không còn (server restart) → tạo lại đúng mã cũ (cần mật khẩu). Sai token → `RESUME_DENIED`.
+- `join-room` có thêm `connected` (video của viewer vẫn chạy) → sharer không tạo kết nối mới. `viewer-joined` chuyển tiếp field này.
+- `offer`/`answer`/`ice-candidate`: `data` có thêm `gen` (thế hệ peer connection), offer ICE restart có `iceRestart: true`. Server không đọc, chỉ chuyển tiếp.
+- Client: WebSocket tự nối lại (exponential backoff + full jitter, tối đa 10 lần), heartbeat ping/pong 25 s.
+
 Quy tắc server: phòng đầy (`maxViewers`) → `ROOM_FULL`. Cùng `viewerId` join lại → **đóng session cũ** (#13). Sharer đóng WebSocket → xoá phòng, báo `room-closed`. Sharer bấm Dừng → phòng vẫn còn, viewer về WAITING.
 
 ---

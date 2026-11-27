@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { SignalingService, ServerMessage } from '../webrtc/signaling.service';
+import { MAX_RECONNECT_ATTEMPTS, SignalingService, ServerMessage } from '../webrtc/signaling.service';
 import { SrcObjectDirective } from '../webrtc/src-object.directive';
 import { SenderStats, StatsSample, readSenderStats } from '../webrtc/stats';
 import { PeerLink, describeRoute, describeTrack, getSelectedRoute, stopStream } from '../webrtc/webrtc';
@@ -49,10 +49,24 @@ const MODE_KEY = 'shareMode';
 const CODEC_KEY = 'shareCodec';
 /** sessionStorage: chỉ nhớ trong TAB này, đóng tab là quên (khác localStorage nhớ mãi). */
 const PASSWORD_KEY = 'sharePassword';
+/** Phòng đang giữ (code + ownerToken), sessionStorage: F5 vẫn còn → lấy lại đúng phòng cũ (GĐ6). */
+const ROOM_KEY = 'shareRoom';
+/** "disconnected" quá thời gian này mới ICE restart. */
+const DISCONNECT_GRACE_MS = 5_000;
+const MAX_ICE_RESTARTS = 2;
+
+function loadSavedRoom(): { code: string; ownerToken: string } | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(ROOM_KEY) ?? 'null');
+    return v?.code && v?.ownerToken ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 interface ViewerInfo {
   id: string;
-  state: RTCPeerConnectionState | 'waiting';
+  state: RTCPeerConnectionState | 'waiting' | 'restarting';
   route?: string;
 }
 
@@ -65,6 +79,7 @@ interface ViewerInfo {
 })
 export class Share {
   protected readonly signaling = inject(SignalingService);
+  protected readonly maxAttempts = MAX_RECONNECT_ATTEMPTS;
   protected readonly resolutions = RESOLUTIONS;
   protected readonly framerates = FRAMERATES;
   protected readonly bitrateFor = bitrateFor;
@@ -107,6 +122,11 @@ export class Share {
   /** Mỗi viewer một RTCPeerConnection. Map vì sau này có thể >1 viewer (maxViewers là config). */
   private readonly peers = new Map<string, PeerLink>();
   private readonly samples = new Map<string, StatsSample>();
+  /** Viewer đang có mặt trong phòng (theo server). Khác với peers: peer có thể còn chạy dù WebSocket viewer rớt. */
+  private readonly present = new Set<string>();
+  private readonly restarts = new Map<string, number>();
+  private readonly disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private genCounter = 0;
   /** STUN + TURN (credential ngắn hạn) do server cấp khi tạo phòng. */
   private iceServers: RTCIceServer[] | undefined;
 
@@ -120,28 +140,31 @@ export class Share {
       clearInterval(statsTimer);
       this.stopSharing(false);
     });
-    void this.openRoom();
+
+    // GĐ6: mỗi lần WebSocket nối được (lần đầu hoặc nối lại) → xưng danh lại với server.
+    this.signaling.opened$.pipe(takeUntilDestroyed()).subscribe(() => this.identify(sessionStorage.getItem(PASSWORD_KEY)));
+    this.signaling.start();
   }
 
-  private async openRoom(): Promise<void> {
-    try {
-      await this.signaling.connect();
-      this.requestRoom(sessionStorage.getItem(PASSWORD_KEY));
-    } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  /** Gửi create-room, kèm mật khẩu nếu có. Server mới là nơi quyết định đúng/sai. */
-  private requestRoom(password: string | null): void {
+  /**
+   * Đã có phòng (lưu trong sessionStorage: F5 vẫn còn, tab khác thì không) → resume-room để LẤY LẠI
+   * đúng phòng đó, link người xem không đổi. Chưa có → tạo phòng mới.
+   */
+  private identify(password: string | null): void {
     this.pendingPassword = password;
-    this.signaling.send({ type: 'create-room', ...(password ? { password } : {}) });
+    const saved = loadSavedRoom();
+    const pw = password ? { password } : {};
+    if (saved) {
+      this.signaling.send({ type: 'resume-room', code: saved.code, ownerToken: saved.ownerToken, ...pw });
+    } else {
+      this.signaling.send({ type: 'create-room', ...pw });
+    }
   }
 
   protected submitPassword(password: string): void {
     if (!password) return;
     this.passwordError.set('');
-    this.requestRoom(password);
+    this.identify(password);
   }
 
   private async onMessage(msg: ServerMessage): Promise<void> {
@@ -150,27 +173,45 @@ export class Share {
         this.roomCode.set(msg.code);
         this.needPassword.set(false);
         if (this.pendingPassword) sessionStorage.setItem(PASSWORD_KEY, this.pendingPassword);
+        sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code: msg.code, ownerToken: msg.ownerToken }));
         this.iceServers = msg.iceServers;
+        // Lấy lại phòng sau F5: stream cũ đã mất (getDisplayMedia cần người bấm lại) → báo viewer về "chờ".
+        if (msg.resumed && !this.live()) this.signaling.send({ type: 'stream-stopped' });
         break;
-      case 'viewer-joined':
-        this.upsertViewer(msg.viewerId, 'waiting');
-        // Đang live → gửi offer ngay. Chưa live → đợi bấm "Bắt đầu" (sharer luôn là bên tạo offer, D8).
+      case 'viewer-joined': {
+        this.present.add(msg.viewerId);
+        const peer = this.peers.get(msg.viewerId);
+        const healthy = peer?.pc.connectionState === 'connected';
+        this.upsertViewer(msg.viewerId, healthy ? 'connected' : 'waiting');
+        // Viewer chỉ nối lại WebSocket, video vẫn chạy tốt ở cả 2 đầu → giữ nguyên, không tạo kết nối mới.
+        if (msg.connected && healthy) break;
+        // Đang live → gửi offer. Chưa live → đợi bấm "Bắt đầu" (sharer luôn là bên tạo offer, D8).
         if (this.live()) await this.offerTo(msg.viewerId);
         break;
-      case 'viewer-left':
+      }
+      case 'viewer-left': {
+        this.present.delete(msg.viewerId);
+        // WebSocket của viewer rớt nhưng P2P có thể vẫn chạy (mạng chập chờn, tunnel chập) → giữ video.
+        // Nếu viewer thật sự đã đi, peer sẽ tự chuyển sang failed → onPeerState dọn dẹp.
+        if (this.peers.get(msg.viewerId)?.pc.connectionState === 'connected') break;
         this.closePeer(msg.viewerId);
         this.viewers.update((list) => list.filter((v) => v.id !== msg.viewerId));
         break;
+      }
       case 'answer': {
         const peer = this.peers.get(msg.from);
-        if (!peer) return;
+        // gen khác = answer của kết nối CŨ đã bỏ → bỏ qua, không áp nhầm vào kết nối mới (chữ Đúp).
+        if (!peer || msg.data.gen !== peer.gen || peer.pc.signalingState !== 'have-local-offer') return;
         await peer.setRemoteDescription(msg.data);
         await this.applyEncodingLimits(peer.pc);
         break;
       }
-      case 'ice-candidate':
-        await this.peers.get(msg.from)?.addIceCandidate(msg.data);
+      case 'ice-candidate': {
+        const peer = this.peers.get(msg.from);
+        if (!peer || msg.data.gen !== peer.gen) return;
+        await peer.addIceCandidate(msg.data).catch((e) => console.warn('addIceCandidate', e));
         break;
+      }
       case 'error':
         if (msg.code.startsWith('AUTH_')) {
           sessionStorage.removeItem(PASSWORD_KEY);
@@ -178,6 +219,15 @@ export class Share {
           this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? '' : msg.message);
           return;
         }
+        if (msg.code === 'RESUME_DENIED') {
+          // Không lấy lại được phòng cũ → tạo phòng mới (link mới).
+          sessionStorage.removeItem(ROOM_KEY);
+          this.roomCode.set(null);
+          this.identify(this.pendingPassword);
+          return;
+        }
+        // Gửi cho viewer vừa rời phòng: bình thường, không phải lỗi người dùng cần thấy.
+        if (msg.code === 'NO_TARGET') return;
         this.error.set(`${msg.code}: ${msg.message}`);
         break;
     }
@@ -213,8 +263,8 @@ export class Share {
     if (!this.stream() || this.live()) return; // bấm 2 lần không tạo thêm kết nối (#14)
     this.live.set(true);
     this.signaling.send({ type: 'stream-started' });
-    for (const v of this.viewers()) {
-      await this.offerTo(v.id);
+    for (const id of this.present) {
+      await this.offerTo(id);
     }
   }
 
@@ -343,31 +393,84 @@ export class Share {
   private async offerTo(viewerId: string): Promise<void> {
     const stream = this.stream();
     if (!stream) return;
-    this.closePeer(viewerId); // viewer vào lại (F5) → bỏ kết nối cũ, không để 2 kết nối song song
+    // Luôn đóng kết nối cũ TRƯỚC khi tạo mới: không bao giờ để 2 peer cho cùng 1 viewer (mục "Review gì" GĐ6).
+    this.closePeer(viewerId);
 
-    const peer = new PeerLink(this.iceServers);
+    const peer = new PeerLink(this.iceServers, ++this.genCounter);
     this.peers.set(viewerId, peer);
     peer.pc.addEventListener('icecandidate', (e) => {
       // Trickle ICE: có candidate nào gửi ngay candidate đó (GĐ1 thì đợi gom đủ).
-      if (e.candidate) this.signaling.send({ type: 'ice-candidate', to: viewerId, data: e.candidate.toJSON() });
-    });
-    peer.pc.addEventListener('connectionstatechange', async () => {
-      this.upsertViewer(viewerId, peer.pc.connectionState);
-      if (peer.pc.connectionState === 'connected') {
-        this.upsertViewer(viewerId, 'connected', describeRoute(await getSelectedRoute(peer.pc)));
+      if (e.candidate) {
+        this.signaling.send({ type: 'ice-candidate', to: viewerId, data: { ...e.candidate.toJSON(), gen: peer.gen } });
       }
     });
+    peer.pc.addEventListener('connectionstatechange', () => void this.onPeerState(viewerId, peer));
 
     for (const track of stream.getTracks()) peer.pc.addTrack(track, stream);
     this.preferCodec(peer.pc);
     await peer.pc.setLocalDescription();
-    this.signaling.send({ type: 'offer', to: viewerId, data: peer.pc.localDescription!.toJSON() });
+    this.signaling.send({ type: 'offer', to: viewerId, data: { ...peer.pc.localDescription!.toJSON(), gen: peer.gen } });
+  }
+
+  /**
+   * State machine của một kết nối (GĐ6):
+   *   connected ──mạng chập──▶ disconnected ──(5 s chưa tự hồi)──▶ ICE restart
+   *                                │                                     │
+   *                                └──────────────▶ failed ──────────────┘ (tối đa 2 lần)
+   *   ICE restart: giữ NGUYÊN kết nối, chỉ thử lại đường mạng (vd người xem vừa đổi Wi-Fi).
+   *   Hết lượt → đóng hẳn; viewer sẽ tự nối lại từ đầu (WebSocket + join) → sharer tạo kết nối mới.
+   */
+  private async onPeerState(viewerId: string, peer: PeerLink): Promise<void> {
+    if (this.peers.get(viewerId) !== peer) return; // sự kiện của kết nối cũ đã bỏ
+    const state = peer.pc.connectionState;
+    this.upsertViewer(viewerId, state);
+    clearTimeout(this.disconnectTimers.get(viewerId));
+
+    if (state === 'connected') {
+      this.restarts.delete(viewerId);
+      this.upsertViewer(viewerId, 'connected', describeRoute(await getSelectedRoute(peer.pc)));
+    } else if (state === 'disconnected') {
+      // "disconnected" thường tự hồi trong vài giây (mất vài gói). Đợi một chút rồi mới can thiệp.
+      this.disconnectTimers.set(viewerId, setTimeout(() => void this.restartIce(viewerId, peer), DISCONNECT_GRACE_MS));
+    } else if (state === 'failed') {
+      await this.restartIce(viewerId, peer);
+    }
+  }
+
+  private async restartIce(viewerId: string, peer: PeerLink): Promise<void> {
+    if (this.peers.get(viewerId) !== peer || peer.pc.connectionState === 'connected') return;
+    // Viewer đã rời phòng (đóng tab) → không cố nối lại nữa, dọn luôn.
+    if (!this.present.has(viewerId)) {
+      this.closePeer(viewerId);
+      this.viewers.update((list) => list.filter((v) => v.id !== viewerId));
+      return;
+    }
+    const n = (this.restarts.get(viewerId) ?? 0) + 1;
+    if (n > MAX_ICE_RESTARTS) {
+      // Retry có giới hạn. Đóng hẳn, chờ viewer nối lại từ đầu.
+      this.closePeer(viewerId);
+      this.upsertViewer(viewerId, 'failed');
+      return;
+    }
+    if (peer.pc.signalingState !== 'stable') return; // đang chờ answer của lần trước
+    this.restarts.set(viewerId, n);
+    this.upsertViewer(viewerId, 'restarting');
+    peer.pc.restartIce(); // lần tạo offer kế tiếp sẽ có ufrag/pwd ICE mới → hai bên thu thập lại đường đi
+    await peer.pc.setLocalDescription();
+    this.signaling.send({
+      type: 'offer',
+      to: viewerId,
+      data: { ...peer.pc.localDescription!.toJSON(), gen: peer.gen, iceRestart: true },
+    });
   }
 
   private closePeer(viewerId: string): void {
     this.peers.get(viewerId)?.close();
     this.peers.delete(viewerId);
     this.samples.delete(viewerId);
+    this.restarts.delete(viewerId);
+    clearTimeout(this.disconnectTimers.get(viewerId));
+    this.disconnectTimers.delete(viewerId);
   }
 
   private upsertViewer(id: string, state: ViewerInfo['state'], route?: string): void {

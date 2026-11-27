@@ -22,8 +22,18 @@
 @if (error()) {
   <p class="error">{{ error() }}</p>
 }
-@if (signaling.state() === 'closed' && roomCode()) {
-  <p class="error">Mất kết nối signaling server. Video đang phát vẫn chạy, nhưng người mới không vào được. Tải lại trang để mở phòng mới.</p>
+@switch (signaling.state()) {
+  @case ('reconnecting') {
+    <p class="warn-banner">
+      ⏳ Mất kết nối server, đang nối lại (lần {{ signaling.attempt() }}/{{ maxAttempts }})… Video đang phát vẫn chạy bình thường.
+    </p>
+  }
+  @case ('gave-up') {
+    <p class="error">
+      Không nối lại được server sau {{ maxAttempts }} lần. Video đang phát vẫn chạy, nhưng người mới không vào được.
+      <button (click)="signaling.retryNow()">Thử lại</button>
+    </p>
+  }
 }
 
 @if (roomCode()) {

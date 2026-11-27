@@ -28,6 +28,8 @@ Một cửa sổ mở ra và làm hết: build lại nếu code đổi → bật
 Cần sẵn: JDK 21, `cloudflared`, Node 22 qua `fnm` (chỉ khi phải build). Log nằm ở `logs/`.
 
 **Mật khẩu trang Share** (nên đặt): copy `signaling/secrets.properties.example` thành `signaling/secrets.properties`, điền `signaling.share-password=...`. Người xem không cần mật khẩu. Sai 3 lần thì bị ngắt kết nối; toàn server sai 10 lần trong 1 phút thì khoá 5 phút.
+
+**Tự hồi phục (GĐ6):** rớt mạng, tắt/bật server, F5 trang Share đều không cần người xem F5. F5 trang Share giữ nguyên phòng và link (chỉ cần chọn màn hình + bấm phát lại).
 Tham số (chạy `scripts\start.ps1` trực tiếp hoặc truyền qua `start.bat`): `-Build` build lại dù không đổi · `-NoTunnel` chỉ chạy trên máy · `-NoBrowser` không mở Chrome.
 
 ## Chạy thủ công (để hiểu từng bước, hoặc khi phát triển)

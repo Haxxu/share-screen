@@ -1,5 +1,12 @@
-@if (remoteStream() && phase() === 'watching') {
-  <app-live-player [stream]="remoteStream()" (resolution)="resolution.set($event)" />
+@if (remoteStream() && (phase() === 'watching' || phase() === 'recovering')) {
+  <app-live-player [stream]="remoteStream()" (resolution)="resolution.set($event)">
+    <!-- Hiện ĐÈ lên video, kể cả khi toàn màn hình (ng-content nằm trong khung player) -->
+    @if (phase() === 'recovering') {
+      <div class="player-overlay">⏳ {{ recoverMessage() }}</div>
+    } @else if (signaling.state() === 'reconnecting') {
+      <div class="player-overlay subtle">Đang nối lại server… video vẫn chạy</div>
+    }
+  </app-live-player>
 } @else {
   <h1>Xem màn hình</h1>
 }
@@ -23,9 +30,26 @@
   @case ('connecting') {
     <p class="muted">Đang kết nối video…</p>
   }
+  @case ('recovering') {
+    @if (!remoteStream()) {
+      <p class="warn-banner">⏳ {{ recoverMessage() }}</p>
+    }
+  }
   @case ('ended') {
     <p class="error">{{ message() }}</p>
+    @if (!replaced()) {
+      <button (click)="retry()">Thử lại</button>
+    }
   }
+}
+
+@if (signaling.state() === 'reconnecting' && phase() !== 'watching' && phase() !== 'recovering') {
+  <p class="warn-banner">Đang nối lại server (lần {{ signaling.attempt() }}/{{ maxAttempts }})…</p>
+}
+@if (signaling.state() === 'gave-up') {
+  <p class="error">
+    Không nối lại được server. <button (click)="signaling.retryNow()">Thử lại</button>
+  </p>
 }
 
 <!-- Thông tin kỹ thuật: để dưới video, người xem bình thường không cần đọc -->

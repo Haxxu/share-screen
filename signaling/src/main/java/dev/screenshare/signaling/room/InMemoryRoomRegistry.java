@@ -1,6 +1,8 @@
 package dev.screenshare.signaling.room;
 
 import dev.screenshare.signaling.SignalingProperties;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
@@ -28,12 +30,70 @@ public class InMemoryRoomRegistry implements RoomRegistry {
     public Room create(WebSocketSession sharer) {
         while (true) {
             String code = newCode();
-            Room room = new Room(code, sharer);
+            Room room = new Room(code, newCode(), sharer);
             // putIfAbsent: nếu (cực hiếm) trùng mã thì sinh mã khác, không ghi đè phòng của người khác.
             if (rooms.putIfAbsent(code, room) == null) {
                 return room;
             }
         }
+    }
+
+    @Override
+    public Optional<Room> recreate(String code, String ownerToken, WebSocketSession sharer) {
+        Room room = new Room(code, ownerToken, sharer);
+        // putIfAbsent: KHÔNG BAO GIỜ ghi đè phòng đang tồn tại (dù người gọi có mật khẩu).
+        return rooms.putIfAbsent(code, room) == null ? Optional.of(room) : Optional.empty();
+    }
+
+    @Override
+    public boolean detachSharer(String code, WebSocketSession sharer) {
+        AtomicReference<Boolean> detached = new AtomicReference<>(false);
+        rooms.computeIfPresent(code, (c, room) -> {
+            // Chỉ gỡ nếu vẫn đúng session đó: sharer đã resume bằng session mới thì session cũ đóng sau
+            // không được gỡ mất session mới (cùng bài với leave(), DESIGN #13).
+            if (room.sharer() == sharer) {
+                room.sharer(null);
+                detached.set(true);
+            }
+            return room;
+        });
+        return detached.get();
+    }
+
+    @Override
+    public ResumeResult resume(String code, String ownerToken, WebSocketSession sharer) {
+        AtomicReference<ResumeResult> result = new AtomicReference<>(new ResumeResult.NotFound());
+        rooms.computeIfPresent(code, (c, room) -> {
+            boolean tokenOk = ownerToken != null && MessageDigest.isEqual(
+                    room.ownerToken().getBytes(StandardCharsets.UTF_8), ownerToken.getBytes(StandardCharsets.UTF_8));
+            if (tokenOk) {
+                WebSocketSession old = room.sharer();
+                room.sharer(sharer);
+                result.set(new ResumeResult.Resumed(room));
+                if (old != null && old != sharer) {
+                    // Sharer mở trang ở tab mới khi tab cũ chưa kịp đóng → tab mới thắng.
+                    try { old.close(); } catch (Exception ignored) { /* đã đóng */ }
+                }
+            } else {
+                result.set(new ResumeResult.Denied());
+            }
+            return room;
+        });
+        return result.get();
+    }
+
+    @Override
+    public Optional<Room> closeIfAbandoned(String code) {
+        AtomicReference<Room> removed = new AtomicReference<>();
+        // Check "vẫn chưa có sharer" + xoá trong CÙNG một bước: tránh race với resume() chạy đúng lúc đó.
+        rooms.computeIfPresent(code, (c, room) -> {
+            if (room.sharer() == null) {
+                removed.set(room);
+                return null; // trả null trong compute = xoá key
+            }
+            return room;
+        });
+        return Optional.ofNullable(removed.get());
     }
 
     @Override

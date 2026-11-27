@@ -1,11 +1,28 @@
 import { Component, DestroyRef, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { CLOSE_REPLACED, ServerMessage, SignalingService } from '../webrtc/signaling.service';
+import {
+  CLOSE_REPLACED,
+  MAX_RECONNECT_ATTEMPTS,
+  ServerMessage,
+  SignalDescription,
+  SignalingService,
+} from '../webrtc/signaling.service';
 import { LivePlayer } from './live-player/live-player';
 import { PeerLink, describeRoute, getSelectedRoute } from '../webrtc/webrtc';
 
-type Phase = 'no-code' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'ended';
+/**
+ * recovering (GĐ6): đã từng xem được, giờ video chập chờn/mất → đang tự hồi phục, KHÔNG bắt người xem F5.
+ */
+type Phase = 'no-code' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'recovering' | 'ended';
+
+/** Video mất quá lâu (sharer ICE restart cũng không cứu được) → nối lại từ đầu. */
+const RECOVER_TIMEOUT_MS = 15_000;
+/** Số lần nối lại từ đầu liên tiếp mà không thành công → bỏ cuộc, hiện nút "Thử lại". */
+const MAX_REJOINS = 3;
+/** Server vừa restart: phòng chưa có lại cho tới khi sharer nối lại → thử join lại mỗi 3 s, tối đa ~1 phút. */
+const ROOM_RETRY_MS = 3_000;
+const MAX_ROOM_RETRIES = 20;
 
 /**
  * Định danh người xem, lưu ở localStorage → mọi tab cùng trình duyệt dùng chung một id.
@@ -32,6 +49,7 @@ export class View implements OnInit {
   readonly code = input<string>();
 
   protected readonly signaling = inject(SignalingService);
+  protected readonly maxAttempts = MAX_RECONNECT_ATTEMPTS;
   private readonly router = inject(Router);
 
   protected readonly phase = signal<Phase>('joining');
@@ -39,6 +57,7 @@ export class View implements OnInit {
   protected readonly connectionState = signal<RTCPeerConnectionState | '-'>('-');
   protected readonly resolution = signal('');
   protected readonly message = signal('');
+  protected readonly recoverMessage = signal('');
   /** Đường kết nối đang dùng: host / srflx / relay (GĐ3). */
   protected readonly route = signal('');
   protected readonly replaced = computed(() => this.signaling.closeCode() === CLOSE_REPLACED);
@@ -46,10 +65,20 @@ export class View implements OnInit {
   private peer: PeerLink | null = null;
   private iceServers: RTCIceServer[] | undefined;
   private routeTimer: ReturnType<typeof setInterval> | undefined;
+  private recoverTimer: ReturnType<typeof setTimeout> | undefined;
+  private roomRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  private rejoins = 0;
+  private roomRetries = 0;
+  private joinedOnce = false;
 
   constructor() {
     this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => void this.onMessage(m));
-    inject(DestroyRef).onDestroy(() => this.closePeer());
+    // GĐ6: mỗi lần WebSocket nối được (lần đầu hoặc nối lại) → join lại phòng.
+    this.signaling.opened$.pipe(takeUntilDestroyed()).subscribe(() => this.sendJoin());
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.roomRetryTimer);
+      this.closePeer();
+    });
 
     // Bị tab mới thay thế → phải tự đóng video ở tab này (DESIGN #13).
     // Lưu ý: KHÔNG đóng video khi WebSocket rớt vì lý do khác: server chết thì video P2P vẫn chạy (#18).
@@ -64,40 +93,65 @@ export class View implements OnInit {
   }
 
   ngOnInit(): void {
-    const code = this.code();
-    if (!code) {
+    if (!this.code()) {
       this.phase.set('no-code');
       return;
     }
-    void this.join(code);
+    this.signaling.start();
   }
 
-  private async join(code: string): Promise<void> {
-    try {
-      await this.signaling.connect();
-      this.signaling.send({ type: 'join-room', code, viewerId: getViewerId() });
-    } catch (e) {
-      this.end(e instanceof Error ? e.message : String(e));
-    }
+  /**
+   * connected = "video của tôi vẫn chạy tốt, tôi chỉ vừa nối lại WebSocket" → sharer giữ nguyên kết nối.
+   * false → sharer tạo kết nối mới.
+   */
+  private sendJoin(): void {
+    const code = this.code();
+    if (!code || this.phase() === 'ended') return;
+    this.signaling.send({
+      type: 'join-room',
+      code,
+      viewerId: getViewerId(),
+      connected: this.peer?.pc.connectionState === 'connected',
+    });
   }
 
   private async onMessage(msg: ServerMessage): Promise<void> {
     switch (msg.type) {
       case 'joined':
+        this.joinedOnce = true;
+        this.roomRetries = 0;
         this.iceServers = msg.iceServers;
-        // LIVE: sharer sẽ tự gửi offer khi nhận "viewer-joined". Mình chỉ cần đợi.
-        this.phase.set(msg.state === 'LIVE' ? 'connecting' : 'waiting');
+        // Đang xem tốt (chỉ WebSocket vừa nối lại) → giữ nguyên video, xoá thông báo "đang hồi phục".
+        // (Bug bắt được khi tự phá GĐ6: thiếu đoạn này thì UI kẹt ở "Đang chờ người chia sẻ…" dù video vẫn chạy.)
+        if (this.peer?.pc.connectionState === 'connected') {
+          this.clearRecovery();
+          this.phase.set('watching');
+          break;
+        }
+        // Sharer đang KHÔNG phát → không có gì để hồi phục, về "chờ".
+        // (Bug thứ 2 bắt được khi tự phá: thiếu đoạn này thì viewer cứ "kết nối lại từ đầu" rồi báo lỗi.)
+        if (msg.state === 'WAITING') {
+          this.clearRecovery();
+          this.phase.set('waiting');
+          break;
+        }
+        // LIVE: chờ offer từ sharer. Đang hồi phục thì giữ thông báo hồi phục.
+        if (this.phase() !== 'recovering') this.phase.set('connecting');
         break;
       case 'stream-started':
-        this.phase.set('connecting');
+        if (this.phase() !== 'watching') this.phase.set('connecting');
         break;
       case 'offer':
         await this.acceptOffer(msg.data);
         break;
       case 'ice-candidate':
-        await this.peer?.addIceCandidate(msg.data);
+        // Candidate của kết nối cũ (gen khác) → bỏ qua.
+        if (this.peer && msg.data.gen === this.peer.gen) {
+          await this.peer.addIceCandidate(msg.data).catch((e) => console.warn('addIceCandidate', e));
+        }
         break;
       case 'stream-stopped':
+        this.clearRecovery();
         this.closePeer();
         this.phase.set('waiting');
         break;
@@ -106,39 +160,96 @@ export class View implements OnInit {
         this.end('Người chia sẻ đã đóng phòng.');
         break;
       case 'error':
+        // Đã từng ở trong phòng mà giờ "không tìm thấy": thường là server vừa restart, phòng sẽ có lại
+        // khi sharer nối lại (resume-room). Chờ và thử lại, không báo lỗi ngay.
+        if (msg.code === 'ROOM_NOT_FOUND' && this.joinedOnce && this.roomRetries < MAX_ROOM_RETRIES) {
+          this.roomRetries++;
+          this.recover('Đang chờ người chia sẻ kết nối lại…');
+          clearTimeout(this.roomRetryTimer);
+          this.roomRetryTimer = setTimeout(() => this.sendJoin(), ROOM_RETRY_MS);
+          return;
+        }
+        this.closePeer();
         this.end(`${msg.message} (${msg.code})`);
         break;
     }
   }
 
-  private async acceptOffer(offer: RTCSessionDescriptionInit): Promise<void> {
-    this.closePeer(); // offer mới (sharer bắt đầu lại) → bỏ kết nối cũ, chỉ giữ 1 peer
-    const peer = new PeerLink(this.iceServers);
+  private async acceptOffer(offer: SignalDescription): Promise<void> {
+    // ICE restart: CÙNG kết nối, chỉ đổi đường mạng → đàm phán lại trên peer hiện tại, giữ nguyên video.
+    if (offer.iceRestart) {
+      if (!this.peer || this.peer.gen !== offer.gen) return; // restart của kết nối đã bỏ
+      await this.peer.setRemoteDescription(offer);
+      await this.peer.pc.setLocalDescription();
+      this.signaling.send({ type: 'answer', data: { ...this.peer.pc.localDescription!.toJSON(), gen: this.peer.gen } });
+      return;
+    }
+
+    // Kết nối mới: đóng cái cũ trước, không bao giờ giữ 2 peer cùng lúc.
+    this.closePeer();
+    const peer = new PeerLink(this.iceServers, offer.gen);
     this.peer = peer;
-    this.phase.set('connecting');
+    if (this.phase() !== 'recovering') this.phase.set('connecting');
 
     peer.pc.addEventListener('track', (e) => this.remoteStream.set(e.streams[0] ?? new MediaStream([e.track])));
     peer.pc.addEventListener('icecandidate', (e) => {
       // Viewer chỉ gửi cho sharer, nên không cần "to".
-      if (e.candidate) this.signaling.send({ type: 'ice-candidate', data: e.candidate.toJSON() });
+      if (e.candidate) this.signaling.send({ type: 'ice-candidate', data: { ...e.candidate.toJSON(), gen: peer.gen } });
     });
-    peer.pc.addEventListener('connectionstatechange', () => {
-      this.connectionState.set(peer.pc.connectionState);
-      if (peer.pc.connectionState === 'connected') {
-        this.phase.set('watching');
-        this.watchRoute(peer.pc);
-      }
-      if (peer.pc.connectionState === 'failed') {
-        // ICE thử hết mọi cặp candidate mà không cặp nào thông. Nguyên nhân có thể: đổi mạng giữa chừng,
-        // NAT chặn P2P mà chưa có TURN, hoặc TURN lỗi. Không đoán bừa 1 nguyên nhân (GĐ3: từng báo sai "NAT chặn").
-        this.closePeer();
-        this.end('Mất kết nối video (mạng vừa thay đổi, hoặc NAT chặn mà TURN không dùng được). Thử tải lại trang (F5).');
-      }
-    });
+    peer.pc.addEventListener('connectionstatechange', () => this.onPeerState(peer));
 
     await peer.setRemoteDescription(offer);
     await peer.pc.setLocalDescription();
-    this.signaling.send({ type: 'answer', data: peer.pc.localDescription!.toJSON() });
+    this.signaling.send({ type: 'answer', data: { ...peer.pc.localDescription!.toJSON(), gen: peer.gen } });
+  }
+
+  /**
+   * State machine phía người xem (GĐ6):
+   *   connected → watching
+   *   disconnected / failed → recovering: GIỮ video đứng hình, chờ sharer ICE restart.
+   *     15 s vẫn chưa được → nối lại từ đầu (đóng peer, nối lại WebSocket, join với connected=false).
+   *     3 lần liền vẫn không được → bỏ cuộc, hiện nút "Thử lại" (retry có giới hạn).
+   */
+  private onPeerState(peer: PeerLink): void {
+    if (this.peer !== peer) return; // sự kiện của kết nối cũ
+    const state = peer.pc.connectionState;
+    this.connectionState.set(state);
+
+    if (state === 'connected') {
+      this.clearRecovery();
+      this.phase.set('watching');
+      this.watchRoute(peer.pc);
+    } else if (state === 'disconnected' || state === 'failed') {
+      this.recover(state === 'disconnected' ? 'Mạng chập chờn, đang chờ hình quay lại…' : 'Mất kết nối video, đang nối lại…');
+    }
+  }
+
+  private recover(message: string): void {
+    this.recoverMessage.set(message);
+    this.phase.set('recovering');
+    if (this.recoverTimer) return; // đã đang đếm giờ
+    this.recoverTimer = setTimeout(() => {
+      this.recoverTimer = undefined;
+      if (this.peer?.pc.connectionState === 'connected') return;
+      this.rejoins++;
+      if (this.rejoins > MAX_REJOINS) {
+        this.closePeer();
+        this.end('Không kết nối lại được (mạng của bạn hoặc người chia sẻ có vấn đề).');
+        return;
+      }
+      this.recoverMessage.set(`Đang kết nối lại từ đầu (lần ${this.rejoins}/${MAX_REJOINS})…`);
+      this.closePeer();
+      this.signaling.reconnectNow(); // nối lại WebSocket → opened$ → join (connected=false) → sharer gửi offer mới
+    }, RECOVER_TIMEOUT_MS);
+  }
+
+  /** Thoát trạng thái hồi phục: huỷ hẹn giờ, reset bộ đếm, xoá thông báo. */
+  private clearRecovery(): void {
+    clearTimeout(this.recoverTimer);
+    this.recoverTimer = undefined;
+    clearTimeout(this.roomRetryTimer);
+    this.rejoins = 0;
+    this.recoverMessage.set('');
   }
 
   /** Đọc lại mỗi 5 giây: ICE có thể đổi đường giữa chừng, và RTT thay đổi. */
@@ -160,8 +271,20 @@ export class View implements OnInit {
   }
 
   private end(message: string): void {
+    clearTimeout(this.recoverTimer);
+    this.recoverTimer = undefined;
     this.message.set(message);
     this.phase.set('ended');
+  }
+
+  /** Nút "Thử lại" sau khi bỏ cuộc. */
+  protected retry(): void {
+    this.rejoins = 0;
+    this.roomRetries = 0;
+    this.message.set('');
+    this.phase.set('joining');
+    if (this.signaling.state() === 'open') this.signaling.reconnectNow();
+    else this.signaling.retryNow();
   }
 
   protected goToRoom(code: string): void {
