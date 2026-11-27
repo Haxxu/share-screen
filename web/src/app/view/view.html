@@ -28,10 +28,13 @@
     <h2>2. Copy answer → dán vào tab Share</h2>
     <textarea readonly rows="6" [value]="answerText()"></textarea>
     <button (click)="copy(answerText())">Copy answer</button>
+    <p class="muted">
+      Video <b>chưa</b> hiện ở bước này. Quay lại tab Share → dán answer → bấm <b>Kết nối</b>, video sẽ hiện ở đây.
+    </p>
   </section>
 }
 
-@if (remoteStream()) {
+@if (remoteStream() && step() === 'connected') {
   <section>
     <!-- Chrome chặn autoplay có tiếng → bắt đầu muted, người xem tự bấm bật tiếng -->
     <video #video class="remote" [appSrcObject]="remoteStream()" autoplay playsinline controls

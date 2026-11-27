@@ -3,6 +3,10 @@
   Bước: <b>{{ step() }}</b> · Kết nối: <b>{{ connectionState() }}</b>
 </p>
 
+@if (step() !== 'idle' && step() !== 'connected') {
+  <p class="muted">⚠️ Giữ nguyên tab này. Mở trang View ở <b>tab khác</b> (link "View ↗" ở trên). Chuyển trang ở đây sẽ dừng chia sẻ.</p>
+}
+
 @if (error()) {
   <p class="error">{{ error() }}</p>
 }

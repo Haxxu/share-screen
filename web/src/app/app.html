@@ -1,6 +1,7 @@
 <nav>
   <a routerLink="/share" routerLinkActive="active">Share</a>
-  <a routerLink="/view" routerLinkActive="active">View</a>
+  <!-- Mở tab MỚI: nếu chuyển route trong cùng tab, trang Share bị huỷ → stop() → mất stream -->
+  <a href="/view" target="_blank" rel="noopener">View (tab mới) ↗</a>
   <span class="muted">GĐ1 · 2 tab, copy/paste SDP</span>
 </nav>
 <main>
