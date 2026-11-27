@@ -39,13 +39,27 @@
 <section>
   <h2>Chất lượng</h2>
   <p class="muted small">Đổi được cả khi đang phát, không cần kết nối lại.</p>
-  <div class="segmented">
-    @for (p of presets; track p.id) {
-      <button [class.on]="preset().id === p.id" (click)="choosePreset(p.id)">
-        {{ p.label }}<small>{{ p.maxBitrate / 1_000_000 }} Mbps</small>
-      </button>
-    }
+  <div class="quality-row">
+    <div class="segmented">
+      @for (r of resolutions; track r.id) {
+        <button [class.on]="resolution().id === r.id" (click)="chooseResolution(r)">
+          {{ r.id }}<small>{{ r.width }}×{{ r.height }}</small>
+        </button>
+      }
+    </div>
+    <span class="muted">×</span>
+    <div class="segmented">
+      @for (f of framerates; track f) {
+        <button [class.on]="fps() === f" (click)="chooseFps(f)">
+          {{ f }} fps<small>{{ bitrateFor(resolution(), f) / 1_000_000 }} Mbps</small>
+        </button>
+      }
+    </div>
   </div>
+  <p class="muted small">
+    Đang chọn: <b>{{ resolution().id }} · {{ fps() }}fps</b> · trần bitrate <b>{{ preset().maxBitrate / 1_000_000 }} Mbps</b>
+    @if (fps() === 90) { · 90fps cần màn hình ≥ 90Hz, xem "FPS gửi" để biết thực tế đạt bao nhiêu }
+  </p>
   <div class="segmented">
     <button [class.on]="mode() === 'motion'" (click)="chooseMode('motion')">
       🎮 Game / video<small>ưu tiên mượt (giữ fps)</small>
@@ -54,6 +68,25 @@
       📝 Chữ / code<small>ưu tiên nét (giữ độ phân giải)</small>
     </button>
   </div>
+  <div class="segmented">
+    @for (c of codecChoices; track c) {
+      <button [class.on]="codec() === c" (click)="chooseCodec(c)">
+        {{ c === 'auto' ? 'Codec: tự động' : c }}
+        <small>
+          @switch (c) {
+            @case ('auto') { Chrome tự chọn (thường VP8) }
+            @case ('H264') { thường encode bằng card, mọi máy xem được }
+            @case ('AV1') { nét nhất cùng bitrate, máy xem cũ giải mã chậm }
+            @case ('VP9') { nét hơn VP8, thường encode bằng CPU }
+            @case ('VP8') { mặc định cũ, encode bằng CPU }
+          }
+        </small>
+      </button>
+    }
+  </div>
+  @if (live()) {
+    <p class="muted small">Đổi codec sẽ kết nối lại với người xem (video khựng khoảng 1 giây).</p>
+  }
 </section>
 
 <section>

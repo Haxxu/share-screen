@@ -6,30 +6,47 @@ import { SenderStats, StatsSample, readSenderStats } from '../webrtc/stats';
 import { PeerLink, describeRoute, describeTrack, getSelectedRoute, stopStream } from '../webrtc/webrtc';
 
 /**
- * Preset chất lượng (GĐ4). maxBitrate ước lượng ~0.05–0.08 bit/pixel (DESIGN §3).
- * ⚠️ Mọi preset phải ≤ ~65% đoạn mạng hẹp nhất (download người xem ~64 Mbps → budget ~40 Mbps).
+ * Chất lượng = ĐỘ PHÂN GIẢI × FPS, chọn độc lập (GĐ4).
+ * Bitrate tự tính: pixel/giây × ~0.07 bit/pixel (DESIGN §3), tối thiểu 2 Mbps, tối đa 25 Mbps.
+ * ⚠️ Trần 25 Mbps < budget ~40 Mbps (≈ 65% download ~64 Mbps của người xem).
  */
-export interface QualityPreset {
+export interface Resolution {
   id: string;
-  label: string;
   width: number;
   height: number;
-  fps: number;
-  maxBitrate: number;
 }
-
-export const PRESETS: QualityPreset[] = [
-  { id: '1440p60', label: '1440p · 60fps', width: 2560, height: 1440, fps: 60, maxBitrate: 16_000_000 },
-  { id: '1080p60', label: '1080p · 60fps', width: 1920, height: 1080, fps: 60, maxBitrate: 10_000_000 },
-  { id: '1080p30', label: '1080p · 30fps', width: 1920, height: 1080, fps: 30, maxBitrate: 6_000_000 },
-  { id: '720p30', label: '720p · 30fps', width: 1280, height: 720, fps: 30, maxBitrate: 3_000_000 },
+export const RESOLUTIONS: Resolution[] = [
+  { id: '1440p', width: 2560, height: 1440 },
+  { id: '1080p', width: 1920, height: 1080 },
+  { id: '720p', width: 1280, height: 720 },
 ];
+/** 90fps: chỉ đạt được nếu màn hình ≥ 90Hz VÀ Chrome chịu chụp nhanh vậy, xem số thật ở panel. */
+export const FRAMERATES = [30, 60, 90] as const;
+
+const BITS_PER_PIXEL = 0.07;
+const MIN_BITRATE = 2_000_000;
+const MAX_BITRATE = 25_000_000;
+
+export function bitrateFor(r: Resolution, fps: number): number {
+  const raw = r.width * r.height * fps * BITS_PER_PIXEL;
+  return Math.min(MAX_BITRATE, Math.max(MIN_BITRATE, Math.round(raw / 500_000) * 500_000));
+}
 
 /** motion = game/video: ưu tiên giữ fps. detail = chữ/code: ưu tiên giữ độ nét, chấp nhận giảm fps. */
 export type ContentMode = 'motion' | 'detail';
 
-const PRESET_KEY = 'sharePreset';
+/**
+ * Codec (GĐ4 phần 2). VP8 là mặc định của Chrome nhưng thường chỉ encode bằng CPU (libvpx).
+ * H.264 / AV1 có thể encode bằng CARD ĐỒ HOẠ (hardware) → CPU nhẹ, giữ được 1440p60.
+ * 'auto' = để Chrome tự chọn (thường VP8).
+ */
+export type CodecChoice = 'auto' | 'H264' | 'AV1' | 'VP9' | 'VP8';
+const CODEC_CHOICES: CodecChoice[] = ['auto', 'H264', 'AV1', 'VP9', 'VP8'];
+
+const RES_KEY = 'shareResolution';
+const FPS_KEY = 'shareFps';
 const MODE_KEY = 'shareMode';
+const CODEC_KEY = 'shareCodec';
 
 interface ViewerInfo {
   id: string;
@@ -46,7 +63,9 @@ interface ViewerInfo {
 })
 export class Share {
   protected readonly signaling = inject(SignalingService);
-  protected readonly presets = PRESETS;
+  protected readonly resolutions = RESOLUTIONS;
+  protected readonly framerates = FRAMERATES;
+  protected readonly bitrateFor = bitrateFor;
 
   protected readonly roomCode = signal<string | null>(null);
   protected readonly stream = signal<MediaStream | null>(null);
@@ -55,8 +74,20 @@ export class Share {
   protected readonly viewers = signal<ViewerInfo[]>([]);
   /** Số liệu getStats() theo từng viewer, cập nhật mỗi giây. */
   protected readonly stats = signal<Record<string, SenderStats>>({});
-  protected readonly preset = signal<QualityPreset>(PRESETS.find((p) => p.id === localStorage.getItem(PRESET_KEY)) ?? PRESETS[0]);
+  protected readonly resolution = signal<Resolution>(RESOLUTIONS.find((r) => r.id === localStorage.getItem(RES_KEY)) ?? RESOLUTIONS[0]);
+  protected readonly fps = signal<number>(FRAMERATES.find((f) => String(f) === localStorage.getItem(FPS_KEY)) ?? 60);
+  /** Cấu hình đang dùng = độ phân giải × fps, bitrate tự tính. */
+  protected readonly preset = computed(() => {
+    const r = this.resolution();
+    const fps = this.fps();
+    return { width: r.width, height: r.height, fps, maxBitrate: bitrateFor(r, fps) };
+  });
   protected readonly mode = signal<ContentMode>(localStorage.getItem(MODE_KEY) === 'motion' ? 'motion' : 'detail');
+  protected readonly codec = signal<CodecChoice>((localStorage.getItem(CODEC_KEY) as CodecChoice) ?? 'auto');
+  /** Chỉ hiện codec mà trình duyệt này encode được. */
+  protected readonly codecChoices = CODEC_CHOICES.filter(
+    (c) => c === 'auto' || (RTCRtpSender.getCapabilities('video')?.codecs ?? []).some((x) => x.mimeType === `video/${c}`),
+  );
   protected readonly error = signal('');
   protected readonly copied = signal(false);
   protected readonly hasAudio = computed(() => (this.stream()?.getAudioTracks().length ?? 0) > 0);
@@ -174,11 +205,15 @@ export class Share {
 
   // ------------------------------------------------------------------ chất lượng
 
-  protected async choosePreset(id: string): Promise<void> {
-    const preset = PRESETS.find((p) => p.id === id);
-    if (!preset) return;
-    this.preset.set(preset);
-    localStorage.setItem(PRESET_KEY, id);
+  protected async chooseResolution(r: Resolution): Promise<void> {
+    this.resolution.set(r);
+    localStorage.setItem(RES_KEY, r.id);
+    await this.applyQuality();
+  }
+
+  protected async chooseFps(fps: number): Promise<void> {
+    this.fps.set(fps);
+    localStorage.setItem(FPS_KEY, String(fps));
     await this.applyQuality();
   }
 
@@ -206,6 +241,38 @@ export class Share {
     } catch (e) {
       this.error.set(`Không đổi được chất lượng: ${e instanceof Error ? e.message : e}`);
     }
+  }
+
+  /**
+   * Đổi codec KHÁC đổi preset: codec được hai bên THOẢ THUẬN trong SDP (offer/answer).
+   * Nên phải renegotiate. Cách đơn giản nhất: tạo lại kết nối cho từng viewer
+   * (người xem thấy video khựng ~1 giây). Không chỉnh SDP bằng tay (mục "Review gì" GĐ4).
+   */
+  protected async chooseCodec(codec: CodecChoice): Promise<void> {
+    if (codec === this.codec()) return;
+    this.codec.set(codec);
+    localStorage.setItem(CODEC_KEY, codec);
+    if (!this.live()) return;
+    for (const id of [...this.peers.keys()]) {
+      await this.offerTo(id);
+    }
+  }
+
+  /**
+   * Sắp codec mong muốn lên ĐẦU danh sách, giữ nguyên các codec còn lại phía sau
+   * (để vẫn có đường lùi nếu bên xem không giải mã được, và giữ rtx/red/ulpfec cho chống mất gói).
+   * Phải gọi TRƯỚC khi tạo offer.
+   */
+  private preferCodec(pc: RTCPeerConnection): void {
+    const choice = this.codec();
+    if (choice === 'auto') return;
+    const transceiver = pc.getTransceivers().find((t) => t.sender.track?.kind === 'video');
+    const all = RTCRtpSender.getCapabilities('video')?.codecs;
+    if (!transceiver || !all) return;
+    const mime = `video/${choice}`;
+    const preferred = all.filter((c) => c.mimeType === mime);
+    if (!preferred.length) return;
+    transceiver.setCodecPreferences([...preferred, ...all.filter((c) => c.mimeType !== mime)]);
   }
 
   private videoConstraints(): MediaTrackConstraints {
@@ -266,6 +333,7 @@ export class Share {
     });
 
     for (const track of stream.getTracks()) peer.pc.addTrack(track, stream);
+    this.preferCodec(peer.pc);
     await peer.pc.setLocalDescription();
     this.signaling.send({ type: 'offer', to: viewerId, data: peer.pc.localDescription!.toJSON() });
   }
