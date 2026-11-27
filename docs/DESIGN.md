@@ -336,7 +336,9 @@ sequenceDiagram
 | `room-closed` | B → V | – | Sharer đóng WebSocket |
 | `error` | B → * | `code`, `message` | `ROOM_NOT_FOUND`, `ROOM_FULL`, `BAD_JSON`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `BAD_ROLE`, `NOT_IN_ROOM`, `NO_TARGET`, `TOO_LARGE` |
 
-**Mã đóng WebSocket:** `4001 replaced` = tab này bị tab mới của cùng `viewerId` thay thế → viewer tự đóng video.
+**Mã đóng WebSocket:** `4001 replaced` = tab này bị tab mới của cùng `viewerId` thay thế → viewer tự đóng video. `4003 too many attempts` = sai mật khẩu Share 3 lần trên 1 kết nối.
+
+**Mật khẩu Share (GĐ5):** `create-room` có thêm field `password` khi server bật `signaling.share-password`. Lỗi: `AUTH_REQUIRED`, `AUTH_FAILED`, `AUTH_LOCKED`. Viewer không cần mật khẩu.
 
 Quy tắc server: phòng đầy (`maxViewers`) → `ROOM_FULL`. Cùng `viewerId` join lại → **đóng session cũ** (#13). Sharer đóng WebSocket → xoá phòng, báo `room-closed`. Sharer bấm Dừng → phòng vẫn còn, viewer về WAITING.
 

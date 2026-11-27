@@ -112,6 +112,15 @@ if (-not $NoTunnel -and -not (Get-Command cloudflared -ErrorAction SilentlyConti
     Fail 'Không tìm thấy cloudflared. Cài: scoop install cloudflared'
 }
 
+# Cảnh báo khi trang Share chưa có mật khẩu (GĐ5): ai có link tunnel cũng tạo phòng được.
+$secrets = Join-Path $Root 'signaling\secrets.properties'
+$hasPassword = $env:SIGNALING_SHAREPASSWORD -or
+    ((Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^\s*signaling\.share-password\s*=\s*\S' -Quiet))
+if (-not $hasPassword) {
+    Write-Warn 'Trang Share CHƯA có mật khẩu: ai có link tunnel cũng tạo phòng được.'
+    Write-Warn 'Đặt trong signaling\secrets.properties (xem secrets.properties.example).'
+}
+
 # ------------------------------------------------------------------ build nếu cần
 function Get-NewestSourceTime {
     $paths = @('web\src', 'web\package.json', 'web\angular.json', 'signaling\src', 'signaling\pom.xml') |

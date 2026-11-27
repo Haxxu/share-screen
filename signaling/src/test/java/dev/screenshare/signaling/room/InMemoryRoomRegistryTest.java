@@ -17,7 +17,7 @@ import org.springframework.web.socket.WebSocketSession;
 class InMemoryRoomRegistryTest {
 
     private InMemoryRoomRegistry registry(int maxViewers) {
-        return new InMemoryRoomRegistry(new SignalingProperties(maxViewers, 65536, List.of(), null));
+        return new InMemoryRoomRegistry(new SignalingProperties(maxViewers, 65536, List.of(), null, null));
     }
 
     @Test

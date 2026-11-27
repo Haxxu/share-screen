@@ -31,3 +31,4 @@ input.link { flex: 1; min-width: 0; background: #0b0d10; color: var(--fg); borde
 .stats b { font: 600 14px ui-monospace, Consolas, monospace; }
 .stats .warn { outline: 1px solid #d29922; } .stats .warn b { color: #e3b341; }
 .quality-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.login { max-width: 420px; }

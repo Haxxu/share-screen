@@ -47,6 +47,8 @@ const RES_KEY = 'shareResolution';
 const FPS_KEY = 'shareFps';
 const MODE_KEY = 'shareMode';
 const CODEC_KEY = 'shareCodec';
+/** sessionStorage: chỉ nhớ trong TAB này, đóng tab là quên (khác localStorage nhớ mãi). */
+const PASSWORD_KEY = 'sharePassword';
 
 interface ViewerInfo {
   id: string;
@@ -89,6 +91,10 @@ export class Share {
     (c) => c === 'auto' || (RTCRtpSender.getCapabilities('video')?.codecs ?? []).some((x) => x.mimeType === `video/${c}`),
   );
   protected readonly error = signal('');
+  /** Server yêu cầu mật khẩu (GĐ5) → hiện ô nhập, ẩn phần còn lại. */
+  protected readonly needPassword = signal(false);
+  protected readonly passwordError = signal('');
+  private pendingPassword: string | null = null;
   protected readonly copied = signal(false);
   protected readonly hasAudio = computed(() => (this.stream()?.getAudioTracks().length ?? 0) > 0);
   /** Mở trang Share bằng localhost thì link mời cũng là localhost → bạn bè không mở được. */
@@ -120,16 +126,30 @@ export class Share {
   private async openRoom(): Promise<void> {
     try {
       await this.signaling.connect();
-      this.signaling.send({ type: 'create-room' });
+      this.requestRoom(sessionStorage.getItem(PASSWORD_KEY));
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /** Gửi create-room, kèm mật khẩu nếu có. Server mới là nơi quyết định đúng/sai. */
+  private requestRoom(password: string | null): void {
+    this.pendingPassword = password;
+    this.signaling.send({ type: 'create-room', ...(password ? { password } : {}) });
+  }
+
+  protected submitPassword(password: string): void {
+    if (!password) return;
+    this.passwordError.set('');
+    this.requestRoom(password);
   }
 
   private async onMessage(msg: ServerMessage): Promise<void> {
     switch (msg.type) {
       case 'room-created':
         this.roomCode.set(msg.code);
+        this.needPassword.set(false);
+        if (this.pendingPassword) sessionStorage.setItem(PASSWORD_KEY, this.pendingPassword);
         this.iceServers = msg.iceServers;
         break;
       case 'viewer-joined':
@@ -152,6 +172,12 @@ export class Share {
         await this.peers.get(msg.from)?.addIceCandidate(msg.data);
         break;
       case 'error':
+        if (msg.code.startsWith('AUTH_')) {
+          sessionStorage.removeItem(PASSWORD_KEY);
+          this.needPassword.set(true);
+          this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? '' : msg.message);
+          return;
+        }
         this.error.set(`${msg.code}: ${msg.message}`);
         break;
     }

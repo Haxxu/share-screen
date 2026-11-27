@@ -1,6 +1,7 @@
 package dev.screenshare.signaling.ws;
 
 import dev.screenshare.signaling.SignalingProperties;
+import dev.screenshare.signaling.auth.ShareAuth;
 import dev.screenshare.signaling.ice.IceServerProvider;
 import dev.screenshare.signaling.room.Room;
 import dev.screenshare.signaling.room.RoomRegistry;
@@ -33,6 +34,9 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     /** Mã đóng riêng của app (4000–4999): tab này bị tab mới của cùng người xem thay thế. */
     static final CloseStatus REPLACED = new CloseStatus(4001, "replaced");
+    /** Sai mật khẩu quá nhiều lần trên cùng một kết nối. */
+    static final CloseStatus TOO_MANY_ATTEMPTS = new CloseStatus(4003, "too many attempts");
+    private static final int MAX_ATTEMPTS_PER_SESSION = 3;
 
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
@@ -41,21 +45,24 @@ public class SignalingHandler extends TextWebSocketHandler {
     private static final String ATTR_ROLE = "role";
     private static final String ATTR_ROOM = "room";
     private static final String ATTR_VIEWER = "viewerId";
+    private static final String ATTR_ATTEMPTS = "authAttempts";
 
     private final RoomRegistry rooms;
     private final IceServerProvider ice;
+    private final ShareAuth auth;
     private final ObjectMapper json;
     private final int maxMessageBytes;
 
-    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice, ObjectMapper json, SignalingProperties props) {
+    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice, ShareAuth auth, ObjectMapper json, SignalingProperties props) {
         this.rooms = rooms;
         this.ice = ice;
+        this.auth = auth;
         this.json = json;
         this.maxMessageBytes = props.maxMessageBytes();
     }
 
     /** Tin client gửi lên. Field nào không dùng thì null. */
-    record Incoming(String type, String code, String viewerId, String to, JsonNode data) {}
+    record Incoming(String type, String code, String viewerId, String to, String password, JsonNode data) {}
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
@@ -89,7 +96,7 @@ public class SignalingHandler extends TextWebSocketHandler {
         switch (msg.type()) {
             // Keepalive: giữ WebSocket không bị proxy/tunnel đóng vì "rảnh" (xem signaling.service.ts).
             case "ping" -> send(session, Map.of("type", "pong"));
-            case "create-room" -> createRoom(session);
+            case "create-room" -> createRoom(session, msg);
             case "join-room" -> joinRoom(session, msg);
             case "offer", "answer", "ice-candidate" -> relay(session, msg);
             case "stream-started" -> setStreamState(session, Room.State.LIVE, "stream-started");
@@ -98,7 +105,7 @@ public class SignalingHandler extends TextWebSocketHandler {
         }
     }
 
-    private void createRoom(WebSocketSession session) throws IOException {
+    private void createRoom(WebSocketSession session, Incoming msg) throws IOException {
         // Idempotent (DESIGN #14): session này đã có phòng thì trả lại phòng cũ, không tạo thêm.
         Object existing = session.getAttributes().get(ATTR_ROOM);
         if (existing != null) {
@@ -109,12 +116,34 @@ public class SignalingHandler extends TextWebSocketHandler {
             sendError(session, "BAD_ROLE", "Session này đã là viewer");
             return;
         }
+        if (!authorize(session, msg.password())) {
+            return;
+        }
         Room room = rooms.create(session);
         session.getAttributes().put(ATTR_ROLE, "sharer");
         session.getAttributes().put(ATTR_ROOM, room.code());
         log.info("room {} created (rooms={})", mask(room.code()), rooms.size());
         // Credential TURN chỉ cấp cho người ĐÃ có phòng hợp lệ (sharer tạo phòng, viewer có đúng mã).
         send(session, Map.of("type", "room-created", "code", room.code(), "iceServers", ice.iceServers()));
+    }
+
+    /** Kiểm tra mật khẩu Share (GĐ5). Sai quá 3 lần trên 1 kết nối → ngắt kết nối. */
+    private boolean authorize(WebSocketSession session, String password) throws IOException {
+        switch (auth.check(password)) {
+            case OK -> {
+                return true;
+            }
+            case REQUIRED -> sendError(session, "AUTH_REQUIRED", "Cần mật khẩu để tạo phòng");
+            case LOCKED -> sendError(session, "AUTH_LOCKED", "Sai quá nhiều lần, thử lại sau 5 phút");
+            case WRONG -> {
+                int attempts = (int) session.getAttributes().merge(ATTR_ATTEMPTS, 1, (a, b) -> (int) a + (int) b);
+                sendError(session, "AUTH_FAILED", "Sai mật khẩu");
+                if (attempts >= MAX_ATTEMPTS_PER_SESSION) {
+                    closeQuietly(session, TOO_MANY_ATTEMPTS);
+                }
+            }
+        }
+        return false;
     }
 
     private void joinRoom(WebSocketSession session, Incoming msg) throws IOException {

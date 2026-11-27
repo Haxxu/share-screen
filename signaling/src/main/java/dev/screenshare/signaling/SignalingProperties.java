@@ -6,11 +6,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Cấu hình đọc từ application.properties (prefix "signaling"). */
 @ConfigurationProperties("signaling")
-public record SignalingProperties(int maxViewers, int maxMessageBytes, List<String> allowedOrigins, Turn turn) {
+public record SignalingProperties(
+        int maxViewers, int maxMessageBytes, List<String> allowedOrigins, Turn turn, String sharePassword) {
+
+    // Chỉ được có MỘT constructor: record có 2 constructor thì Spring không biết dùng cái nào để bind
+    // cấu hình → app không khởi động được (unit test vẫn pass vì không chạy Spring, bài học GĐ5).
 
     /**
      * Cloudflare Realtime TURN. Đặt qua biến môi trường hoặc file secrets.properties (KHÔNG commit):
-     * SIGNALING_TURN_KEY_ID, SIGNALING_TURN_API_TOKEN. Thiếu → chỉ dùng STUN.
+     * SIGNALING_TURN_KEYID, SIGNALING_TURN_APITOKEN. Thiếu → chỉ dùng STUN.
      */
     public record Turn(String keyId, String apiToken, Duration ttl) {
         public boolean enabled() {

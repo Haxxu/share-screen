@@ -3,6 +3,22 @@
   Signaling: <b>{{ signaling.state() }}</b> · Trạng thái: <b>{{ live() ? 'ĐANG PHÁT' : 'chưa phát' }}</b>
 </p>
 
+@if (signaling.closeCode() === 4003) {
+  <p class="error">Sai mật khẩu quá nhiều lần, kết nối đã bị ngắt. Tải lại trang để thử lại.</p>
+} @else if (needPassword()) {
+  <section class="login">
+    <h2>🔒 Nhập mật khẩu để tạo phòng</h2>
+    <form class="actions" (submit)="$event.preventDefault(); submitPassword(pw.value)">
+      <input #pw class="link" type="password" autocomplete="current-password" placeholder="Mật khẩu" autofocus />
+      <button type="submit">Vào</button>
+    </form>
+    @if (passwordError()) {
+      <p class="error">{{ passwordError() }}</p>
+    }
+    <p class="muted small">Mật khẩu đặt trong <code>signaling/secrets.properties</code> (signaling.share-password).</p>
+  </section>
+} @else {
+
 @if (error()) {
   <p class="error">{{ error() }}</p>
 }
@@ -136,4 +152,5 @@
       </p>
     }
   </section>
+}
 }
