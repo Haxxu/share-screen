@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MAX_RECONNECT_ATTEMPTS, SignalingService, ServerMessage } from '../webrtc/signaling.service';
 import { SrcObjectDirective } from '../webrtc/src-object.directive';
+import { I18n } from '../i18n/i18n.service';
 import { SenderStats, StatsSample, readSenderStats } from '../webrtc/stats';
 import { PeerLink, describeRoute, describeTrack, getSelectedRoute, stopStream } from '../webrtc/webrtc';
 
@@ -91,6 +92,7 @@ interface ViewerInfo {
 })
 export class Share {
   protected readonly signaling = inject(SignalingService);
+  protected readonly i = inject(I18n);
   protected readonly maxAttempts = MAX_RECONNECT_ATTEMPTS;
   protected readonly resolutions = RESOLUTIONS;
   protected readonly framerates = FRAMERATES;
@@ -266,7 +268,7 @@ export class Share {
         if (msg.code.startsWith('AUTH_')) {
           sessionStorage.removeItem(PASSWORD_KEY);
           this.needPassword.set(true);
-          this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? '' : msg.message);
+          this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? '' : this.i.error(msg.code, msg.message));
           return;
         }
         if (msg.code === 'RESUME_DENIED') {
@@ -278,7 +280,7 @@ export class Share {
         }
         // Gửi cho viewer vừa rời phòng: bình thường, không phải lỗi người dùng cần thấy.
         if (msg.code === 'NO_TARGET') return;
-        this.error.set(`${msg.code}: ${msg.message}`);
+        this.error.set(this.i.error(msg.code, msg.message));
         break;
     }
   }
@@ -396,7 +398,7 @@ export class Share {
       this.trackInfo.set(this.stream()!.getTracks().map(describeTrack));
       for (const peer of this.peers.values()) await this.applyEncodingLimits(peer.pc);
     } catch (e) {
-      this.error.set(`Không đổi được chất lượng: ${e instanceof Error ? e.message : e}`);
+      this.error.set(this.i.t('share.qualityError', { e: e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -528,7 +530,7 @@ export class Share {
 
     if (state === 'connected') {
       this.restarts.delete(viewerId);
-      this.upsertViewer(viewerId, 'connected', describeRoute(await getSelectedRoute(peer.pc)));
+      this.upsertViewer(viewerId, 'connected', describeRoute(await getSelectedRoute(peer.pc), (k) => this.i.t(k)));
     } else if (state === 'disconnected') {
       // "disconnected" thường tự hồi trong vài giây (mất vài gói). Đợi một chút rồi mới can thiệp.
       this.disconnectTimers.set(viewerId, setTimeout(() => void this.restartIce(viewerId, peer), DISCONNECT_GRACE_MS));
@@ -586,7 +588,7 @@ export class Share {
    * KHÔNG tự nối lại. Nếu họ có link + mật khẩu thì vẫn vào lại được bằng tay → muốn chặn hẳn: đổi mật khẩu.
    */
   protected kickViewer(viewerId: string): void {
-    if (!confirm('Mời người xem này ra khỏi phòng?')) return;
+    if (!confirm(this.i.t('share.kickConfirm'))) return;
     this.signaling.send({ type: 'kick-viewer', viewerId });
     this.present.delete(viewerId);
     this.closePeer(viewerId);

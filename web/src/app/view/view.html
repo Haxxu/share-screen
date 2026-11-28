@@ -2,76 +2,76 @@
   <app-live-player [stream]="remoteStream()" (resolution)="resolution.set($event)">
     <!-- Hiện ĐÈ lên video, kể cả khi toàn màn hình (ng-content nằm trong khung player) -->
     @if (phase() === 'recovering') {
-      <div class="player-overlay">⏳ {{ recoverMessage() }}</div>
+      <div class="player-overlay">⏳ {{ msg(recoverMessage()) }}</div>
     } @else if (signaling.state() === 'reconnecting') {
-      <div class="player-overlay subtle">Đang nối lại server… video vẫn chạy</div>
+      <div class="player-overlay subtle">{{ i.t('view.overlayReconnecting') }}</div>
     }
   </app-live-player>
 } @else {
-  <h1>Xem màn hình</h1>
+  <h1>{{ i.t('view.title') }}</h1>
 }
 
 @switch (phase()) {
   @case ('no-code') {
     <section>
-      <h2>Nhập mã phòng hoặc dán link</h2>
+      <h2>{{ i.t('view.enterCode') }}</h2>
       <div class="actions">
-        <input #codeInput class="mono link" placeholder="https://…/view/abc… hoặc abc…" />
-        <button (click)="goToRoom(codeInput.value)">Vào phòng</button>
+        <input #codeInput class="mono link" [placeholder]="i.t('view.codePlaceholder')" />
+        <button (click)="goToRoom(codeInput.value)">{{ i.t('view.join') }}</button>
       </div>
     </section>
   }
   @case ('password') {
     <section class="login">
-      <h2>🔒 Phòng này cần mật khẩu</h2>
+      <h2>{{ i.t('view.pwTitle') }}</h2>
       <form class="actions" (submit)="$event.preventDefault(); submitPassword(vpw.value)">
-        <input #vpw class="link" type="password" autocomplete="current-password" placeholder="Mật khẩu" autofocus />
-        <button type="submit">Vào xem</button>
+        <input #vpw class="link" type="password" autocomplete="current-password" [placeholder]="i.t('common.password')" autofocus />
+        <button type="submit">{{ i.t('view.pwSubmit') }}</button>
       </form>
       @if (passwordError()) {
-        <p class="error">{{ passwordError() }}</p>
+        <p class="error">{{ msg(passwordError()) }}</p>
       }
-      <p class="muted small">Hỏi người chia sẻ mật khẩu (qua Discord).</p>
+      <p class="muted small">{{ i.t('view.pwHint') }}</p>
     </section>
   }
   @case ('joining') {
-    <p class="muted">Đang vào phòng…</p>
+    <p class="muted">{{ i.t('view.joining') }}</p>
   }
   @case ('waiting') {
-    <p class="muted">Đã vào phòng. Đang chờ người chia sẻ bấm "Bắt đầu phát"…</p>
+    <p class="muted">{{ i.t('view.waiting') }}</p>
   }
   @case ('connecting') {
-    <p class="muted">Đang kết nối video…</p>
+    <p class="muted">{{ i.t('view.connecting') }}</p>
   }
   @case ('recovering') {
     @if (!remoteStream()) {
-      <p class="warn-banner">⏳ {{ recoverMessage() }}</p>
+      <p class="warn-banner">⏳ {{ msg(recoverMessage()) }}</p>
     }
   }
   @case ('ended') {
-    <p class="error">{{ message() }}</p>
+    <p class="error">{{ msg(message()) }}</p>
     @if (!replaced()) {
-      <button (click)="retry()">Thử lại</button>
+      <button (click)="retry()">{{ i.t('common.retry') }}</button>
     }
   }
 }
 
 @if (signaling.state() === 'reconnecting' && phase() !== 'watching' && phase() !== 'recovering') {
-  <p class="warn-banner">Đang nối lại server (lần {{ signaling.attempt() }}/{{ maxAttempts }})…</p>
+  <p class="warn-banner">{{ i.t('view.reconnecting', { n: signaling.attempt(), max: maxAttempts }) }}</p>
 }
 @if (signaling.state() === 'gave-up') {
   <p class="error">
-    Không nối lại được server. <button (click)="signaling.retryNow()">Thử lại</button>
+    {{ i.t('view.gaveUp') }} <button (click)="signaling.retryNow()">{{ i.t('common.retry') }}</button>
   </p>
 }
 
 <!-- Thông tin kỹ thuật: để dưới video, người xem bình thường không cần đọc -->
 <p class="muted small">
-  Signaling: <b>{{ signaling.state() }}</b> · Bước: <b>{{ phase() }}</b> · WebRTC: <b>{{ connectionState() }}</b>
+  <span [innerHTML]="i.t('view.tech', { s: signaling.state(), phase: phase(), pc: connectionState() })"></span>
   @if (resolution()) {
-    · Độ phân giải: <b>{{ resolution() }}</b>
+    <span [innerHTML]="i.t('view.techResolution', { r: resolution() })"></span>
   }
   @if (route()) {
-    <br />Đường kết nối: <b>{{ route() }}</b>
+    <span [innerHTML]="i.t('view.techRoute', { r: route() })"></span>
   }
 </p>

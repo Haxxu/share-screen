@@ -1,5 +1,6 @@
 import { Component, DestroyRef, ElementRef, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { SrcObjectDirective } from '../../webrtc/src-object.directive';
+import { I18n } from '../../i18n/i18n.service';
 
 const VOLUME_KEY = 'playerVolume';
 const HIDE_AFTER_MS = 3000;
@@ -43,6 +44,7 @@ export class LivePlayer {
   /** Báo độ phân giải thật của video (đổi khi encoder hạ/nâng chất lượng). */
   readonly resolution = output<string>();
 
+  protected readonly i = inject(I18n);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly video = viewChild.required<ElementRef<HTMLVideoElement>>('video');
 

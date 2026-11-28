@@ -9,30 +9,30 @@
 </div>
 
 @if (muted()) {
-  <button class="unmute" (click)="toggleMute()">🔇 Chạm để bật tiếng</button>
+  <button class="unmute" (click)="toggleMute()">{{ i.t('player.tapUnmute') }}</button>
 }
 
 <div class="bar" (pointermove)="poke()">
-  <button class="icon-btn" (click)="toggleMute()" [attr.aria-label]="muted() ? 'Bật tiếng' : 'Tắt tiếng'"
-    title="Tắt/bật tiếng (M)">
+  <button class="icon-btn" (click)="toggleMute()" [attr.aria-label]="muted() ? i.t('player.unmute') : i.t('player.mute')"
+    [title]="i.t('player.muteTitle')">
     {{ muted() || volume() === 0 ? '🔇' : volume() < 0.5 ? '🔉' : '🔊' }}
   </button>
   <!-- Hiện cả trên điện thoại: phím âm lượng của máy chỉnh CHUNG cả Discord lẫn video, không cân được 2 bên -->
-  <input class="volume" type="range" min="0" [max]="maxVolume" step="0.05" aria-label="Âm lượng"
+  <input class="volume" type="range" min="0" [max]="maxVolume" step="0.05" [attr.aria-label]="i.t('player.volume')"
     [value]="muted() ? 0 : volume()" (input)="setVolume(+$any($event.target).value)" />
   <span class="vol-label" [class.boost]="!muted() && volume() > 1">{{ muted() ? 0 : (volume() * 100).toFixed(0) }}%</span>
 
   <span class="spacer"></span>
-  <span class="hint">F: toàn màn hình · M: tiếng · ↑↓: âm lượng</span>
+  <span class="hint">{{ i.t('player.hint') }}</span>
 
   @if (pipSupported) {
-    <button class="icon-btn" (click)="togglePip()" [attr.aria-label]="inPip() ? 'Thoát cửa sổ nổi' : 'Cửa sổ nổi'"
-      title="Cửa sổ nổi: xem tiếp khi chuyển sang app khác">
+    <button class="icon-btn" (click)="togglePip()" [attr.aria-label]="inPip() ? i.t('player.pipExit') : i.t('player.pip')"
+      [title]="i.t('player.pipTitle')">
       {{ inPip() ? '⬛' : '🗔' }}
     </button>
   }
   <button class="icon-btn" (click)="toggleFullscreen()"
-    [attr.aria-label]="isFullscreen() ? 'Thoát toàn màn hình' : 'Toàn màn hình'" title="Toàn màn hình (F)">
+    [attr.aria-label]="isFullscreen() ? i.t('player.fullscreenExit') : i.t('player.fullscreen')" [title]="i.t('player.fullscreenTitle')">
     {{ isFullscreen() ? '🗗' : '⛶' }}
   </button>
 </div>

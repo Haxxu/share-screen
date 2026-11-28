@@ -39,3 +39,7 @@ input.link { flex: 1; min-width: 0; background: #0b0d10; color: var(--fg); borde
 .viewer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .viewer-head p { margin: 0; }
 button.small-btn { padding: 4px 10px; font-size: 12px; }
+nav .spacer { flex: 1; }
+.lang-switch { display: inline-flex; border: 1px solid #2a2f36; border-radius: 6px; overflow: hidden; }
+.lang-switch button { background: transparent; color: var(--muted); border-radius: 0; padding: 4px 10px; font-size: 12px; }
+.lang-switch button.on { background: #1f3b73; color: var(--fg); }

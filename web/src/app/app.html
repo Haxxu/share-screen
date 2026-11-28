@@ -1,6 +1,15 @@
 <nav>
-  <a routerLink="/share" routerLinkActive="active">Share</a>
-  <span class="muted">GĐ2 · signaling qua WebSocket</span>
+  <a routerLink="/share" routerLinkActive="active">{{ i.t('nav.share') }}</a>
+  <span class="muted">{{ i.t('nav.tagline') }}</span>
+  <span class="spacer"></span>
+  <!-- Chọn ngôn ngữ: lưu trong localStorage, đổi là giao diện cập nhật ngay -->
+  <div class="lang-switch" role="group" aria-label="Language">
+    @for (l of langs; track l.id) {
+      <button [class.on]="i.lang() === l.id" (click)="i.setLang(l.id)" [attr.aria-pressed]="i.lang() === l.id">
+        {{ l.label }}
+      </button>
+    }
+  </div>
 </nav>
 <main>
   <router-outlet />

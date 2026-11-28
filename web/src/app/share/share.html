@@ -1,21 +1,19 @@
-<h1>Chia sẻ màn hình</h1>
-<p class="muted">
-  Signaling: <b>{{ signaling.state() }}</b> · Trạng thái: <b>{{ live() ? 'ĐANG PHÁT' : 'chưa phát' }}</b>
-</p>
+<h1>{{ i.t('share.title') }}</h1>
+<p class="muted" [innerHTML]="i.t('share.status', { state: signaling.state(), live: live() ? i.t('share.live') : i.t('share.notLive') })"></p>
 
 @if (signaling.closeCode() === 4003) {
-  <p class="error">Sai mật khẩu quá nhiều lần, kết nối đã bị ngắt. Tải lại trang để thử lại.</p>
+  <p class="error">{{ i.t('share.tooMany') }}</p>
 } @else if (needPassword()) {
   <section class="login">
-    <h2>🔒 Nhập mật khẩu để tạo phòng</h2>
+    <h2>{{ i.t('share.pwTitle') }}</h2>
     <form class="actions" (submit)="$event.preventDefault(); submitPassword(pw.value)">
-      <input #pw class="link" type="password" autocomplete="current-password" placeholder="Mật khẩu" autofocus />
-      <button type="submit">Vào</button>
+      <input #pw class="link" type="password" autocomplete="current-password" [placeholder]="i.t('common.password')" autofocus />
+      <button type="submit">{{ i.t('share.pwSubmit') }}</button>
     </form>
     @if (passwordError()) {
       <p class="error">{{ passwordError() }}</p>
     }
-    <p class="muted small">Mật khẩu đặt trong <code>signaling/secrets.properties</code> (signaling.share-password).</p>
+    <p class="muted small" [innerHTML]="i.t('share.pwHint')"></p>
   </section>
 } @else {
 
@@ -24,47 +22,42 @@
 }
 @switch (signaling.state()) {
   @case ('reconnecting') {
-    <p class="warn-banner">
-      ⏳ Mất kết nối server, đang nối lại (lần {{ signaling.attempt() }}/{{ maxAttempts }})… Video đang phát vẫn chạy bình thường.
-    </p>
+    <p class="warn-banner">{{ i.t('share.reconnecting', { n: signaling.attempt(), max: maxAttempts }) }}</p>
   }
   @case ('gave-up') {
     <p class="error">
-      Không nối lại được server sau {{ maxAttempts }} lần. Video đang phát vẫn chạy, nhưng người mới không vào được.
-      <button (click)="signaling.retryNow()">Thử lại</button>
+      {{ i.t('share.gaveUp', { max: maxAttempts }) }}
+      <button (click)="signaling.retryNow()">{{ i.t('common.retry') }}</button>
     </p>
   }
 }
 
 @if (roomCode()) {
   <section>
-    <h2>Link cho người xem</h2>
+    <h2>{{ i.t('share.linkTitle') }}</h2>
     <div class="actions">
       <input class="mono link" readonly [value]="viewLink()" />
-      <button (click)="copyLink()">{{ copied() ? 'Đã copy ✓' : 'Copy link' }}</button>
+      <button (click)="copyLink()">{{ copied() ? i.t('share.copied') : i.t('share.copy') }}</button>
     </div>
     @if (isLocalhost) {
-      <p class="error">
-        ⚠️ Bạn đang mở trang bằng <b>localhost</b>, nên link này chỉ dùng được trên máy bạn.
-        Để bạn bè xem: mở trang Share bằng link <b>https://…trycloudflare.com/share</b> của tunnel (xem README).
-      </p>
+      <p class="error" [innerHTML]="i.t('share.localhostWarn')"></p>
     } @else {
-      <p class="muted">Gửi link này cho bạn (qua Discord). Ai có link là xem được, đừng đăng công khai.</p>
+      <p class="muted">{{ i.t('share.linkHint') }}</p>
     }
   </section>
 } @else {
-  <p class="muted">Đang tạo phòng…</p>
+  <p class="muted">{{ i.t('share.creating') }}</p>
 }
 
 <div class="actions">
-  <button (click)="pickScreen()" [disabled]="!!stream()">1. Chọn màn hình</button>
-  <button (click)="startSharing()" [disabled]="!stream() || live()">2. Bắt đầu phát</button>
-  <button class="danger" (click)="stopSharing()" [disabled]="!stream()">Dừng</button>
+  <button (click)="pickScreen()" [disabled]="!!stream()">{{ i.t('share.pick') }}</button>
+  <button (click)="startSharing()" [disabled]="!stream() || live()">{{ i.t('share.start') }}</button>
+  <button class="danger" (click)="stopSharing()" [disabled]="!stream()">{{ i.t('share.stop') }}</button>
 </div>
 
 <section>
-  <h2>Chất lượng</h2>
-  <p class="muted small">Đổi được cả khi đang phát, không cần kết nối lại.</p>
+  <h2>{{ i.t('share.quality') }}</h2>
+  <p class="muted small">{{ i.t('share.qualityHint') }}</p>
   <div class="quality-row">
     <div class="segmented">
       @for (r of resolutions; track r.id) {
@@ -83,50 +76,39 @@
     </div>
   </div>
   <p class="muted small">
-    Đang chọn: <b>{{ resolution().id }} · {{ fps() }}fps</b> · trần bitrate <b>{{ preset().maxBitrate / 1_000_000 }} Mbps</b>
-    @if (fps() === 90) { · 90fps cần màn hình ≥ 90Hz, xem "FPS gửi" để biết thực tế đạt bao nhiêu }
+    <span [innerHTML]="i.t('share.chosen', { res: resolution().id, fps: fps(), mbps: preset().maxBitrate / 1_000_000 })"></span>
+    @if (fps() === 90) { {{ i.t('share.fps90') }} }
   </p>
   <div class="segmented">
     <button [class.on]="mode() === 'motion'" (click)="chooseMode('motion')">
-      🎮 Game / video<small>ưu tiên mượt (giữ fps)</small>
+      {{ i.t('share.modeGame') }}<small>{{ i.t('share.modeGameHint') }}</small>
     </button>
     <button [class.on]="mode() === 'detail'" (click)="chooseMode('detail')">
-      📝 Chữ / code<small>ưu tiên nét (giữ độ phân giải)</small>
+      {{ i.t('share.modeText') }}<small>{{ i.t('share.modeTextHint') }}</small>
     </button>
   </div>
   <div class="segmented">
     @for (c of codecChoices; track c) {
       <button [class.on]="codec() === c" (click)="chooseCodec(c)">
-        {{ c === 'auto' ? 'Codec: tự động' : c }}
-        <small>
-          @switch (c) {
-            @case ('auto') { Chrome tự chọn (thường VP8) }
-            @case ('H264') { thường encode bằng card, mọi máy xem được }
-            @case ('AV1') { nét nhất cùng bitrate, máy xem cũ giải mã chậm }
-            @case ('VP9') { nét hơn VP8, thường encode bằng CPU }
-            @case ('VP8') { mặc định cũ, encode bằng CPU }
-          }
-        </small>
+        {{ c === 'auto' ? i.t('share.codecAuto') : c }}
+        <small>{{ i.t('codec.' + c) }}</small>
       </button>
     }
   </div>
   @if (live()) {
-    <p class="muted small">Đổi codec sẽ kết nối lại với người xem (video khựng khoảng 1 giây).</p>
+    <p class="muted small">{{ i.t('share.codecReconnect') }}</p>
   }
 </section>
 
 <section>
-  <h2>Người xem ({{ viewers().length }})</h2>
+  <h2>{{ i.t('share.viewers', { n: viewers().length }) }}</h2>
   @if (mobileHint()) {
     <div class="warn-banner">
-      <p>
-        📱 Có người xem bằng <b>điện thoại</b>. Cấu hình hiện tại ({{ resolution().id }} · {{ fps() }} fps · {{ codec() }})
-        khá nặng để giải mã: máy nóng, Chrome có thể <b>tự đóng tab</b> của họ.
-      </p>
+      <p [innerHTML]="i.t('share.mobileHint', { cfg: resolution().id + ' · ' + fps() + ' fps · ' + codec() })"></p>
       <div class="actions">
-        <button (click)="applyMobileFriendly()">Dùng cấu hình nhẹ: 1080p + H264</button>
+        <button (click)="applyMobileFriendly()">{{ i.t('share.mobileApply') }}</button>
       </div>
-      <p class="small">Đổi codec làm video của người xem khựng khoảng 1 giây. Độ phân giải đổi ngay, không ngắt.</p>
+      <p class="small">{{ i.t('share.mobileNote') }}</p>
     </div>
   }
   @for (v of viewers(); track v.id) {
@@ -135,40 +117,37 @@
         <p class="mono">
           @if (isMobile(v.id)) { 📱 }{{ v.id.slice(0, 8) }}… · <b>{{ v.state }}</b>@if (v.route) { · {{ v.route }} }
         </p>
-        <button class="danger small-btn" (click)="kickViewer(v.id)" title="Ngắt người xem này và không cho tự nối lại">
-          Mời ra
+        <button class="danger small-btn" (click)="kickViewer(v.id)" [title]="i.t('share.kickTitle')">
+          {{ i.t('share.kick') }}
         </button>
       </div>
       @if (stats()[v.id]; as s) {
         <div class="stats">
-          <div><span>Độ phân giải</span><b>{{ s.width }}×{{ s.height }}</b></div>
-          <div [class.warn]="(s.fps ?? 0) < preset().fps * 0.8"><span>FPS gửi</span><b>{{ s.fps ?? '–' }} / {{ preset().fps }}</b></div>
-          <div><span>Bitrate</span><b>{{ s.bitrateKbps != null ? (s.bitrateKbps / 1000).toFixed(1) : '–' }} Mbps</b></div>
-          <div><span>Mục tiêu</span><b>{{ s.targetKbps != null ? (s.targetKbps / 1000).toFixed(1) : '–' }} Mbps</b></div>
-          <div [class.warn]="s.limitation !== 'none'"><span>Giới hạn bởi</span><b>{{ s.limitation }}</b></div>
-          <div [class.warn]="(s.rttMs ?? 0) > 150"><span>RTT</span><b>{{ s.rttMs ?? '–' }} ms</b></div>
-          <div [class.warn]="(s.lossPct ?? 0) > 1"><span>Mất gói</span><b>{{ s.lossPct ?? '–' }} %</b></div>
-          <div [class.warn]="(s.jitterMs ?? 0) > 30"><span>Jitter</span><b>{{ s.jitterMs ?? '–' }} ms</b></div>
-          <div><span>Codec</span><b>{{ s.codec }}</b></div>
+          <div><span>{{ i.t('stats.resolution') }}</span><b>{{ s.width }}×{{ s.height }}</b></div>
+          <div [class.warn]="(s.fps ?? 0) < preset().fps * 0.8"><span>{{ i.t('stats.fps') }}</span><b>{{ s.fps ?? '–' }} / {{ preset().fps }}</b></div>
+          <div><span>{{ i.t('stats.bitrate') }}</span><b>{{ s.bitrateKbps != null ? (s.bitrateKbps / 1000).toFixed(1) : '–' }} Mbps</b></div>
+          <div><span>{{ i.t('stats.target') }}</span><b>{{ s.targetKbps != null ? (s.targetKbps / 1000).toFixed(1) : '–' }} Mbps</b></div>
+          <div [class.warn]="s.limitation !== 'none'"><span>{{ i.t('stats.limit') }}</span><b>{{ s.limitation }}</b></div>
+          <div [class.warn]="(s.rttMs ?? 0) > 150"><span>{{ i.t('stats.rtt') }}</span><b>{{ s.rttMs ?? '–' }} ms</b></div>
+          <div [class.warn]="(s.lossPct ?? 0) > 1"><span>{{ i.t('stats.loss') }}</span><b>{{ s.lossPct ?? '–' }} %</b></div>
+          <div [class.warn]="(s.jitterMs ?? 0) > 30"><span>{{ i.t('stats.jitter') }}</span><b>{{ s.jitterMs ?? '–' }} ms</b></div>
+          <div><span>{{ i.t('stats.codec') }}</span><b>{{ s.codec }}</b></div>
           <!-- Chrome có thể giấu encoderImplementation vì lý do riêng tư → null/"?" thì xem ở chrome://webrtc-internals -->
           <div [class.warn]="s.hardware === false">
-            <span>Encoder</span><b>{{ s.encoder }} · {{ s.hardware === null ? '?' : s.hardware ? 'card' : 'CPU' }}</b>
+            <span>{{ i.t('stats.encoder') }}</span><b>{{ s.encoder }} · {{ s.hardware === null ? '?' : s.hardware ? i.t('stats.gpu') : 'CPU' }}</b>
           </div>
         </div>
       }
     </div>
   } @empty {
-    <p class="muted">Chưa có ai.</p>
+    <p class="muted">{{ i.t('share.noViewers') }}</p>
   }
-  <p class="muted small">
-    Ô vàng = đáng chú ý. "Giới hạn bởi": <b>cpu</b> = encoder không kịp · <b>bandwidth</b> = mạng không đủ ·
-    <b>none</b> = không bị giới hạn (hoặc đang chạm trần bitrate của preset).
-  </p>
+  <p class="muted small" [innerHTML]="i.t('share.statsLegend')"></p>
 </section>
 
 @if (stream()) {
   <section>
-    <h2>Preview (chỉ bạn thấy)</h2>
+    <h2>{{ i.t('share.preview') }}</h2>
     <video class="preview" [appSrcObject]="stream()" autoplay playsinline [muted]="true"></video>
     <ul class="mono">
       @for (info of trackInfo(); track info) {
@@ -177,40 +156,28 @@
     </ul>
     @switch (audioSource()) {
       @case ('none') {
-        <p class="muted">
-          🔇 Không có âm thanh. Muốn có: share <b>một tab</b> (bật "Chia sẻ âm thanh của thẻ") hoặc <b>cả màn hình</b>
-          (bật "Chia sẻ âm thanh hệ thống").
-        </p>
+        <p class="muted" [innerHTML]="i.t('audio.none')"></p>
       }
       @case ('tab') {
-        <p class="ok">🔊 Âm thanh: <b>chỉ tiếng của tab</b> đang share. Không dính tiếng Discord.</p>
+        <p class="ok" [innerHTML]="i.t('audio.tab')"></p>
       }
       @case ('window') {
-        <p class="ok">
-          🔊 Âm thanh: <b>chỉ tiếng của cửa sổ</b> đang share (track: "{{ stream()?.getAudioTracks()?.[0]?.label }}").
-          Kiểm tra: nhờ bạn nói trên Discord, nếu họ không nghe vọng là đúng.
-        </p>
+        <p class="ok" [innerHTML]="i.t('audio.window', { label: stream()?.getAudioTracks()?.[0]?.label })"></p>
       }
       @case ('system') {
         <div class="warn-banner">
-          <p>
-            ⚠️ Âm thanh: <b>toàn hệ thống</b>. Có cả <b>giọng bạn bè phát ra từ Discord</b> → họ sẽ nghe lại giọng mình (vọng).
-          </p>
-          <p class="small">
-            Cách tránh: share <b>một cửa sổ</b> và chọn âm thanh <b>của cửa sổ</b> (không phải "hệ thống") trong hộp thoại
-            của Chrome · hoặc share <b>một tab</b> · hoặc trong Discord chọn <b>Output Device</b> khác thiết bị mặc định
-            của Windows · hoặc tắt gửi âm thanh bên dưới.
-          </p>
+          <p [innerHTML]="i.t('audio.systemWarn')"></p>
+          <p class="small" [innerHTML]="i.t('audio.systemTips')"></p>
         </div>
       }
       @case ('unknown') {
-        <p class="muted">🔊 Có âm thanh (không xác định được nguồn).</p>
+        <p class="muted">{{ i.t('audio.unknown') }}</p>
       }
     }
     @if (hasAudio()) {
       <div class="actions">
         <button [class.danger]="!sendAudio()" (click)="toggleAudio()">
-          {{ sendAudio() ? '🔊 Đang gửi âm thanh · bấm để tắt' : '🔇 Đã tắt âm thanh · bấm để bật' }}
+          {{ sendAudio() ? i.t('audio.sending') : i.t('audio.off') }}
         </button>
       </div>
     }

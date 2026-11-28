@@ -11,6 +11,13 @@ import {
   SignalingService,
 } from '../webrtc/signaling.service';
 import { LivePlayer } from './live-player/live-player';
+import { I18n } from '../i18n/i18n.service';
+
+/**
+ * Một thông báo hiển thị: lưu KHOÁ dịch (không lưu câu chữ) → đổi ngôn ngữ thì thông báo đang hiện đổi theo.
+ * code/raw: lỗi từ server, dịch theo mã; mã lạ thì hiện nguyên câu server gửi.
+ */
+type Msg = { key?: string; params?: Record<string, string | number>; code?: string; raw?: string };
 import { PeerLink, describeRoute, getSelectedRoute } from '../webrtc/webrtc';
 
 /**
@@ -53,6 +60,7 @@ export class View implements OnInit {
   readonly code = input<string>();
 
   protected readonly signaling = inject(SignalingService);
+  protected readonly i = inject(I18n);
   protected readonly maxAttempts = MAX_RECONNECT_ATTEMPTS;
   private readonly router = inject(Router);
 
@@ -60,12 +68,12 @@ export class View implements OnInit {
   protected readonly remoteStream = signal<MediaStream | null>(null);
   protected readonly connectionState = signal<RTCPeerConnectionState | '-'>('-');
   protected readonly resolution = signal('');
-  protected readonly message = signal('');
-  protected readonly recoverMessage = signal('');
+  protected readonly message = signal<Msg | null>(null);
+  protected readonly recoverMessage = signal<Msg | null>(null);
   /** Đường kết nối đang dùng: host / srflx / relay (GĐ3). */
   protected readonly route = signal('');
   protected readonly replaced = computed(() => this.signaling.closeCode() === CLOSE_REPLACED);
-  protected readonly passwordError = signal('');
+  protected readonly passwordError = signal<Msg | null>(null);
 
   private peer: PeerLink | null = null;
   private iceServers: RTCIceServer[] | undefined;
@@ -91,7 +99,7 @@ export class View implements OnInit {
       if (this.replaced()) {
         untracked(() => {
           this.closePeer();
-          this.end('Bạn đã mở phòng này ở một tab khác. Tab này đã ngắt.');
+          this.end({ key: 'view.msgReplaced' });
         });
       }
     });
@@ -102,11 +110,7 @@ export class View implements OnInit {
       if (code === CLOSE_KICKED || code === CLOSE_TOO_MANY_ATTEMPTS) {
         untracked(() => {
           this.closePeer();
-          this.end(
-            code === CLOSE_KICKED
-              ? 'Người chia sẻ đã mời bạn ra khỏi phòng.'
-              : 'Sai mật khẩu quá nhiều lần. Tải lại trang để thử lại.',
-          );
+          this.end({ key: code === CLOSE_KICKED ? 'view.msgKicked' : 'view.msgTooMany' });
         });
       }
     });
@@ -181,13 +185,13 @@ export class View implements OnInit {
         break;
       case 'room-closed':
         this.closePeer();
-        this.end('Người chia sẻ đã đóng phòng.');
+        this.end({ key: 'view.msgRoomClosed' });
         break;
       case 'error':
         // Phòng yêu cầu mật khẩu → hiện ô nhập. Sai thì xoá mật khẩu đã lưu.
         if (msg.code.startsWith('AUTH_')) {
           if (msg.code !== 'AUTH_REQUIRED') localStorage.removeItem(VIEW_PASSWORD_KEY);
-          this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? '' : msg.message);
+          this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? null : { code: msg.code, raw: msg.message });
           this.phase.set('password');
           return;
         }
@@ -195,13 +199,13 @@ export class View implements OnInit {
         // khi sharer nối lại (resume-room). Chờ và thử lại, không báo lỗi ngay.
         if (msg.code === 'ROOM_NOT_FOUND' && this.joinedOnce && this.roomRetries < MAX_ROOM_RETRIES) {
           this.roomRetries++;
-          this.recover('Đang chờ người chia sẻ kết nối lại…');
+          this.recover({ key: 'view.recoverWaitSharer' });
           clearTimeout(this.roomRetryTimer);
           this.roomRetryTimer = setTimeout(() => this.sendJoin(), ROOM_RETRY_MS);
           return;
         }
         this.closePeer();
-        this.end(`${msg.message} (${msg.code})`);
+        this.end({ code: msg.code, raw: msg.message });
         break;
     }
   }
@@ -251,11 +255,11 @@ export class View implements OnInit {
       this.phase.set('watching');
       this.watchRoute(peer.pc);
     } else if (state === 'disconnected' || state === 'failed') {
-      this.recover(state === 'disconnected' ? 'Mạng chập chờn, đang chờ hình quay lại…' : 'Mất kết nối video, đang nối lại…');
+      this.recover({ key: state === 'disconnected' ? 'view.recoverFlaky' : 'view.recoverLost' });
     }
   }
 
-  private recover(message: string): void {
+  private recover(message: Msg): void {
     this.recoverMessage.set(message);
     this.phase.set('recovering');
     if (this.recoverTimer) return; // đã đang đếm giờ
@@ -265,10 +269,10 @@ export class View implements OnInit {
       this.rejoins++;
       if (this.rejoins > MAX_REJOINS) {
         this.closePeer();
-        this.end('Không kết nối lại được (mạng của bạn hoặc người chia sẻ có vấn đề).');
+        this.end({ key: 'view.msgGiveUp' });
         return;
       }
-      this.recoverMessage.set(`Đang kết nối lại từ đầu (lần ${this.rejoins}/${MAX_REJOINS})…`);
+      this.recoverMessage.set({ key: 'view.recoverRejoin', params: { n: this.rejoins, max: MAX_REJOINS } });
       this.closePeer();
       this.signaling.reconnectNow(); // nối lại WebSocket → opened$ → join (connected=false) → sharer gửi offer mới
     }, RECOVER_TIMEOUT_MS);
@@ -280,13 +284,13 @@ export class View implements OnInit {
     this.recoverTimer = undefined;
     clearTimeout(this.roomRetryTimer);
     this.rejoins = 0;
-    this.recoverMessage.set('');
+    this.recoverMessage.set(null);
   }
 
   /** Đọc lại mỗi 5 giây: ICE có thể đổi đường giữa chừng, và RTT thay đổi. */
   private watchRoute(pc: RTCPeerConnection): void {
     clearInterval(this.routeTimer);
-    const read = async () => this.route.set(describeRoute(await getSelectedRoute(pc)));
+    const read = async () => this.route.set(describeRoute(await getSelectedRoute(pc), (k) => this.i.t(k)));
     void read();
     this.routeTimer = setInterval(() => void read(), 5000);
   }
@@ -301,7 +305,14 @@ export class View implements OnInit {
     this.connectionState.set('-');
   }
 
-  private end(message: string): void {
+  /** Dịch một thông báo theo ngôn ngữ đang chọn (gọi trong template → tự cập nhật khi đổi ngôn ngữ). */
+  protected msg(m: Msg | null): string {
+    if (!m) return '';
+    if (m.code) return this.i.error(m.code, m.raw ?? m.code);
+    return m.key ? this.i.t(m.key, m.params) : (m.raw ?? '');
+  }
+
+  private end(message: Msg): void {
     clearTimeout(this.recoverTimer);
     this.recoverTimer = undefined;
     this.message.set(message);
@@ -312,7 +323,7 @@ export class View implements OnInit {
   protected retry(): void {
     this.rejoins = 0;
     this.roomRetries = 0;
-    this.message.set('');
+    this.message.set(null);
     this.phase.set('joining');
     if (this.signaling.state() === 'open') this.signaling.reconnectNow();
     else this.signaling.retryNow();
@@ -321,7 +332,7 @@ export class View implements OnInit {
   protected submitPassword(password: string): void {
     if (!password) return;
     localStorage.setItem(VIEW_PASSWORD_KEY, password);
-    this.passwordError.set('');
+    this.passwordError.set(null);
     this.phase.set('joining');
     this.sendJoin();
   }

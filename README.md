@@ -10,7 +10,7 @@ It is also a **system design learning project**: every decision has a reason, a 
 
 - **High quality**: pick resolution (1440p / 1080p / 720p) × frame rate (30 / 60 / 90), codec (H.264 / AV1 / VP9 / VP8) and Game or Text mode. **Change it live**, viewers are not disconnected.
 - **System audio**, plus a custom player for desktop (keyboard shortcuts) and phones (double-tap for fullscreen, auto-rotate to landscape). **Volume up to 400 %** per viewer, so the stream can be balanced against a loud Discord call (Web Audio gain + compressor + limiter, no clipping).
-- **Viewers just open a link**: nothing to install, no account.
+- **Viewers just open a link**: nothing to install, no account. The UI is available in **Vietnamese and English** (switch in the top bar, remembered per browser).
 - **Real-time stats panel** per viewer: resolution, fps, bitrate, RTT, packet loss, jitter, encoder, `qualityLimitationReason`.
 - **One double-click** (`start.bat`) starts everything and opens a public link through Cloudflare Tunnel. **Closing the window shuts everything down.**
 - **Self-healing**: network drops, server restarts and reloading the Share page never force viewers to reload.

@@ -9,7 +9,7 @@ App share màn hình **1440p 60fps** cho bạn bè xem bằng trình duyệt, ch
 
 - **Chất lượng cao**: chọn độ phân giải (1440p / 1080p / 720p) × fps (30 / 60 / 90), codec (H.264 / AV1 / VP9 / VP8), chế độ Game hoặc Chữ. **Đổi ngay khi đang phát**, người xem không bị ngắt.
 - **Có âm thanh hệ thống**, player riêng cho desktop (phím tắt) và điện thoại (chạm đúp toàn màn hình, tự xoay ngang). **Âm lượng tới 400 %** cho từng người xem, để cân với tiếng Discord đang call (Web Audio gain + compressor + limiter, không rè).
-- **Người xem chỉ cần mở link**, không cài gì, không đăng nhập.
+- **Người xem chỉ cần mở link**, không cài gì, không đăng nhập. Giao diện có **tiếng Việt và tiếng Anh** (chuyển ở thanh trên cùng, trình duyệt nhớ lựa chọn).
 - **Panel số liệu realtime** cho từng người xem: độ phân giải, fps, bitrate, RTT, mất gói, jitter, encoder, `qualityLimitationReason`.
 - **Một cú double-click** (`start.bat`) bật mọi thứ và mở link public qua Cloudflare Tunnel. **Đóng cửa sổ là tắt hết**.
 - **Tự hồi phục**: rớt mạng, server restart, F5 trang Share đều không bắt người xem tải lại trang.

@@ -37,9 +37,11 @@ export async function getSelectedRoute(pc: RTCPeerConnection): Promise<SelectedR
   };
 }
 
-export function describeRoute(r: SelectedRoute | null): string {
+/** @param t hàm dịch (i18n): nhận khoá 'route.turn' / 'route.lan' / 'route.p2p'. */
+export function describeRoute(r: SelectedRoute | null, t: (key: string) => string = (k) => k): string {
   if (!r) return '';
-  const kind = r.local === 'relay' || r.remote === 'relay' ? 'qua TURN' : r.local === 'host' && r.remote === 'host' ? 'LAN' : 'P2P qua internet';
+  const kind =
+    r.local === 'relay' || r.remote === 'relay' ? t('route.turn') : r.local === 'host' && r.remote === 'host' ? t('route.lan') : t('route.p2p');
   return `${r.local} ↔ ${r.remote} · ${r.protocol.toUpperCase()} · ${kind}${r.rttMs != null ? ` · RTT ${r.rttMs} ms` : ''}`;
 }
 
