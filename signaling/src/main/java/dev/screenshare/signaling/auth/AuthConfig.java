@@ -15,11 +15,11 @@ public class AuthConfig {
 
     @Bean
     public PasswordGate shareGate(SignalingProperties props) {
-        return new PasswordGate("trang Share", props.sharePassword(), Clock.systemUTC());
+        return new PasswordGate("share", props.sharePassword(), Clock.systemUTC());
     }
 
     @Bean
     public PasswordGate viewGate(SignalingProperties props) {
-        return new PasswordGate("người xem", props.sharePassword(), Clock.systemUTC());
+        return new PasswordGate("viewer", props.sharePassword(), Clock.systemUTC());
     }
 }

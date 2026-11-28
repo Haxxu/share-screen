@@ -88,7 +88,7 @@ function Start-Child($file, [string[]]$arguments, $logName) {
 New-Item -ItemType Directory -Force -Path $Logs | Out-Null
 
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
-    Fail "Cổng $Port đang bị dùng (server đang chạy ở cửa sổ khác?). Tắt nó trước rồi chạy lại."
+    Fail "Port $Port is already in use (is the server running in another window?). Stop it first, then run again."
 }
 
 # JDK 21: ưu tiên JAVA_HOME, không có thì tìm bản Eclipse Adoptium.
@@ -104,12 +104,12 @@ if (-not (Test-Jdk21 $JavaHome)) {
     $JavaHome = Get-ChildItem 'C:\Program Files\Eclipse Adoptium' -Directory -Filter 'jdk-2*' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
-if (-not $JavaHome) { Fail 'Không tìm thấy JDK 21+. Cài JDK 21 hoặc đặt biến JAVA_HOME.' }
+if (-not $JavaHome) { Fail 'JDK 21+ not found. Install JDK 21 or set JAVA_HOME.' }
 $env:JAVA_HOME = $JavaHome
 $Java = "$JavaHome\bin\java.exe"
 
 if (-not $NoTunnel -and -not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
-    Fail 'Không tìm thấy cloudflared. Cài: scoop install cloudflared'
+    Fail 'cloudflared not found. Install it: scoop install cloudflared'
 }
 
 # Cảnh báo khi trang Share chưa có mật khẩu (GĐ5): ai có link tunnel cũng tạo phòng được.
@@ -117,8 +117,8 @@ $secrets = Join-Path $Root 'signaling\secrets.properties'
 $hasPassword = $env:SIGNALING_SHAREPASSWORD -or
     ((Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^\s*signaling\.share-password\s*=\s*\S' -Quiet))
 if (-not $hasPassword) {
-    Write-Warn 'Trang Share CHƯA có mật khẩu: ai có link tunnel cũng tạo phòng được.'
-    Write-Warn 'Đặt trong signaling\secrets.properties (xem secrets.properties.example).'
+    Write-Warn 'No password set: anyone with the tunnel link can create rooms and watch.'
+    Write-Warn 'Set signaling.share-password in signaling\secrets.properties (see secrets.properties.example).'
 }
 
 # ------------------------------------------------------------------ build nếu cần
@@ -131,32 +131,32 @@ function Get-NewestSourceTime {
 
 $needBuild = $Build -or -not (Test-Path $Jar) -or ((Get-NewestSourceTime) -gt (Get-Item $Jar).LastWriteTime)
 if ($needBuild) {
-    Write-Step 'Code đã đổi → build lại (lần đầu mất khoảng 1 phút)'
+    Write-Step 'Code changed, rebuilding (about 1 minute the first time)'
     if (-not (Get-Command node -ErrorAction SilentlyContinue) -and (Get-Command fnm -ErrorAction SilentlyContinue)) {
         fnm env --shell powershell | Out-String | Invoke-Expression
         fnm use 22 | Out-Null
     }
-    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'Không tìm thấy Node.js (cần để build giao diện).' }
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'Node.js not found (needed to build the web UI).' }
 
     Push-Location (Join-Path $Root 'web')
     try {
-        if (-not (Test-Path 'node_modules')) { npm ci; if ($LASTEXITCODE) { Fail 'npm ci lỗi' } }
-        npm run build; if ($LASTEXITCODE) { Fail 'Build Angular lỗi' }
+        if (-not (Test-Path 'node_modules')) { npm ci; if ($LASTEXITCODE) { Fail 'npm ci failed' } }
+        npm run build; if ($LASTEXITCODE) { Fail 'Angular build failed' }
     } finally { Pop-Location }
 
     Push-Location (Join-Path $Root 'signaling')
     try {
-        .\mvnw.cmd -q -B -DskipTests clean package; if ($LASTEXITCODE) { Fail 'Build Spring Boot lỗi' }
+        .\mvnw.cmd -q -B -DskipTests clean package; if ($LASTEXITCODE) { Fail 'Spring Boot build failed' }
     } finally { Pop-Location }
 } else {
-    Write-Step 'Không có thay đổi, dùng bản build sẵn'
+    Write-Step 'No code changes, using the existing build'
 }
 
 # ------------------------------------------------------------------ chạy
 $server = $null
 $tunnel = $null
 try {
-    Write-Step "Bật Spring Boot ($LocalUrl)"
+    Write-Step "Starting Spring Boot ($LocalUrl)"
     # -Djdk.net.unixdomain.tmpdir: tránh lỗi "Unable to establish loopback connection" trên một số máy Windows
     $server = Start-Child $Java @("-Djdk.net.unixdomain.tmpdir=$env:TEMP", '-jar', "`"$Jar`"") 'server'
 
@@ -164,11 +164,11 @@ try {
     for ($i = 0; $i -lt 60 -and -not $server.HasExited; $i++) {
         try { Invoke-WebRequest "$LocalUrl/" -UseBasicParsing -TimeoutSec 2 | Out-Null; $ready = $true; break } catch { Start-Sleep 1 }
     }
-    if (-not $ready) { Fail "Spring Boot không lên. Xem $Logs\server.out.log" }
+    if (-not $ready) { Fail "Spring Boot did not start. See $Logs\server.out.log" }
 
     $publicUrl = $LocalUrl
     if (-not $NoTunnel) {
-        Write-Step 'Mở Cloudflare Tunnel'
+        Write-Step 'Opening Cloudflare Tunnel'
         $tunnel = Start-Child 'cloudflared' @('tunnel', '--no-autoupdate', '--url', $LocalUrl) 'cloudflared'
         $cfLog = Join-Path $Logs 'cloudflared.err.log'
         for ($i = 0; $i -lt 40 -and -not $tunnel.HasExited; $i++) {
@@ -176,7 +176,7 @@ try {
             if ($m) { $publicUrl = $m.Matches[0].Value; break }
             Start-Sleep 1
         }
-        if ($publicUrl -eq $LocalUrl) { Fail "Không lấy được link tunnel. Xem $cfLog" }
+        if ($publicUrl -eq $LocalUrl) { Fail "Could not get the tunnel link. See $cfLog" }
 
         # Chờ tunnel nối xong với Cloudflare, rồi chờ thêm cho DNS của tên miền mới chạy.
         # KHÔNG thử mở link sớm: Windows cache cả kết quả "không tìm thấy tên miền" (negative cache)
@@ -185,16 +185,16 @@ try {
             if (Select-String -Path $cfLog -Pattern 'Registered tunnel connection' -Quiet -ErrorAction SilentlyContinue) { break }
             Start-Sleep 1
         }
-        Write-Step 'Chờ tên miền mới sẵn sàng (~10 giây)'
+        Write-Step 'Waiting for the new domain to become reachable (~10 s)'
         Start-Sleep -Seconds 10
     }
 
     Write-Host ''
     Write-Host '  ============================================================' -ForegroundColor Green
-    Write-Host "   Trang Share:  $publicUrl/share" -ForegroundColor Green
-    Write-Host '   Bấm "Copy link" trong trang để gửi cho bạn bè.' -ForegroundColor Green
-    Write-Host '   Chrome báo "không tìm thấy trang"? Đợi vài giây rồi F5.' -ForegroundColor Green
-    Write-Host '   Ctrl+C hoặc đóng cửa sổ này = TẮT HẾT (link chết ngay).' -ForegroundColor Green
+    Write-Host "   Share page:  $publicUrl/share" -ForegroundColor Green
+    Write-Host '   Click "Copy link" on the page and send it to your friends.' -ForegroundColor Green
+    Write-Host '   Chrome says "site can''t be reached"? Wait a few seconds, then press F5.' -ForegroundColor Green
+    Write-Host '   Ctrl+C or close this window = STOP EVERYTHING (the link dies at once).' -ForegroundColor Green
     Write-Host '  ============================================================' -ForegroundColor Green
     Write-Host "   Log: $Logs"
     Write-Host ''
@@ -203,15 +203,15 @@ try {
 
     # Canh chừng: một trong hai chết thì tắt luôn cái còn lại (không để tunnel mở khi server đã chết)
     while ($true) {
-        if ($server.HasExited) { Write-Warn "Spring Boot đã dừng (mã $($server.ExitCode)). Xem $Logs\server.out.log"; break }
-        if ($tunnel -and $tunnel.HasExited) { Write-Warn "Cloudflare Tunnel đã dừng. Xem $Logs\cloudflared.err.log"; break }
+        if ($server.HasExited) { Write-Warn "Spring Boot stopped (exit code $($server.ExitCode)). See $Logs\server.out.log"; break }
+        if ($tunnel -and $tunnel.HasExited) { Write-Warn "Cloudflare Tunnel stopped. See $Logs\cloudflared.err.log"; break }
         Start-Sleep -Seconds 1
     }
 } finally {
     # Ctrl+C chạy được tới đây. Đóng cửa sổ thì có thể không, nhưng Job Object vẫn giết hết.
-    Write-Step 'Đang tắt…'
+    Write-Step 'Shutting down...'
     foreach ($p in @($tunnel, $server)) {
         if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
     }
-    Write-Step 'Đã tắt hết.'
+    Write-Step 'Everything is stopped.'
 }

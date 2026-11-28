@@ -272,7 +272,7 @@ public class SignalingHandler extends TextWebSocketHandler {
             case JoinResult.NotFound nf -> sendError(session, "ROOM_NOT_FOUND", "Phòng không tồn tại hoặc đã đóng");
             case JoinResult.Full f -> {
                 // Ghi lại để có bằng chứng khi nghi "ai đó chiếm slot" (IP đã che bớt).
-                log.warn("room {}: từ chối viewer {} (phòng đầy) từ {}", mask(msg.code()), mask(msg.viewerId()),
+                log.warn("room {}: rejected viewer {} (room full) from {}", mask(msg.code()), mask(msg.viewerId()),
                         maskIp(client(session)));
                 sendError(session, "ROOM_FULL", "Phòng đã đủ người xem");
             }
@@ -286,7 +286,7 @@ public class SignalingHandler extends TextWebSocketHandler {
                     replaced.getAttributes().remove(ATTR_ROOM);
                     closeQuietly(replaced, REPLACED);
                 }
-                log.info("room {}: viewer {} joined{} từ {} (viewers={})", mask(room.code()), mask(msg.viewerId()),
+                log.info("room {}: viewer {} joined{} from {} (viewers={})", mask(room.code()), mask(msg.viewerId()),
                         replaced != null ? " (replaced old tab)" : "", maskIp(client(session)), room.viewers().size());
                 send(session, Map.of("type", "joined", "state", room.state().name(), "iceServers", ice.iceServers()));
                 // connected = viewer báo "video của tôi vẫn đang chạy" (chỉ WebSocket vừa nối lại) → sharer
@@ -366,7 +366,7 @@ public class SignalingHandler extends TextWebSocketHandler {
             sendError(session, "NO_TARGET", "Người xem không còn trong phòng");
             return;
         }
-        log.info("room {}: sharer mời viewer {} ra ({})", mask(room.get().code()), mask(msg.viewerId()),
+        log.info("room {}: sharer kicked viewer {} ({})", mask(room.get().code()), mask(msg.viewerId()),
                 maskIp(client(target)));
         closeQuietly(target, KICKED); // afterConnectionClosed sẽ gỡ khỏi phòng và báo viewer-left cho sharer
     }
@@ -381,7 +381,7 @@ public class SignalingHandler extends TextWebSocketHandler {
         for (WebSocketSession raw : open.values()) {
             Object last = raw.getAttributes().get(ATTR_LAST_SEEN);
             if (last instanceof Long seen && now - seen > IDLE_TIMEOUT.toNanos()) {
-                log.info("đóng kết nối chết lặng ({}, {} s không có tin)", maskIp(client(raw)),
+                log.info("closing idle connection ({}, no message for {} s)", maskIp(client(raw)),
                         Duration.ofNanos(now - seen).toSeconds());
                 closeQuietly(safe(raw), IDLE);
             }
@@ -400,7 +400,7 @@ public class SignalingHandler extends TextWebSocketHandler {
             // GĐ6: KHÔNG xoá phòng ngay. Có thể chỉ là mạng chập chờn hoặc F5 → giữ phòng một lúc để sharer
             // quay lại (resume-room). Video P2P đang chạy không phụ thuộc WebSocket nên vẫn tiếp tục (#18).
             if (rooms.detachSharer(code, session)) {
-                log.info("room {}: sharer disconnected, giữ phòng {} giây", mask(code), roomGrace.toSeconds());
+                log.info("room {}: sharer disconnected, keeping room for {} s", mask(code), roomGrace.toSeconds());
                 scheduler.schedule(() -> closeAbandoned(code), roomGrace.toMillis(), TimeUnit.MILLISECONDS);
             }
         } else if ("viewer".equals(role)) {
@@ -416,7 +416,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     /** Hết thời gian chờ: sharer vẫn chưa quay lại → xoá phòng thật, báo viewer. */
     private void closeAbandoned(String code) {
         rooms.closeIfAbandoned(code).ifPresent(room -> {
-            log.info("room {} closed: sharer không quay lại (rooms={})", mask(code), rooms.size());
+            log.info("room {} closed: sharer did not come back (rooms={})", mask(code), rooms.size());
             for (WebSocketSession viewer : room.viewers().values()) {
                 sendQuietly(viewer, Map.of("type", "room-closed"));
             }

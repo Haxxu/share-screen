@@ -43,7 +43,7 @@ public class IceServerProvider {
         factory.setReadTimeout(Duration.ofSeconds(3));
         this.http = RestClient.builder().requestFactory(factory).build();
 
-        log.info("TURN: {}", turn != null && turn.enabled() ? "Cloudflare (ttl " + ttl().toMinutes() + " phút)" : "tắt, chỉ dùng STUN");
+        log.info("TURN: {}", turn != null && turn.enabled() ? "Cloudflare (ttl " + ttl().toMinutes() + " min)" : "off, STUN only");
     }
 
     /** Luôn trả về một mảng iceServers dùng được. TURN lỗi → chỉ STUN (vẫn chạy được khi P2P thông). */
@@ -63,10 +63,10 @@ public class IceServerProvider {
             if (servers.isArray() && !servers.isEmpty()) {
                 return servers;
             }
-            log.warn("TURN: phản hồi không có iceServers");
+            log.warn("TURN: response has no iceServers");
         } catch (Exception e) {
             // Chỉ log tên lỗi: message có thể chứa URL/header, không để lộ token ra log.
-            log.warn("TURN: không lấy được credential ({}), dùng STUN", e.getClass().getSimpleName());
+            log.warn("TURN: could not get credentials ({}), falling back to STUN", e.getClass().getSimpleName());
         }
         return stunOnly;
     }

@@ -46,7 +46,7 @@ public class PasswordGate {
         this.name = name;
         this.expected = password == null || password.isBlank() ? null : sha256(password);
         this.clock = clock;
-        log.info("Mật khẩu {}: {}", name, enabled() ? "BẬT" : "TẮT");
+        log.info("Password for {}: {}", name, enabled() ? "ON" : "OFF");
     }
 
     public boolean enabled() {
@@ -85,12 +85,12 @@ public class PasswordGate {
         if (mine.size() >= MAX_FAILURES) {
             lockedUntil.put(client, now.plus(LOCK));
             failures.remove(client);
-            log.warn("Mật khẩu {}: client {} sai {} lần trong {} phút → khoá {} phút",
+            log.warn("Password for {}: client {} failed {} times within {} min, locked for {} min",
                     name, client, MAX_FAILURES, WINDOW.toMinutes(), LOCK.toMinutes());
             return Result.LOCKED;
         }
         // Không log mật khẩu đã nhập: có thể chính là mật khẩu thật gõ nhầm 1 ký tự.
-        log.warn("Mật khẩu {}: client {} nhập sai ({}/{} trong 1 phút)", name, client, mine.size(), MAX_FAILURES);
+        log.warn("Password for {}: client {} entered a wrong password ({}/{} within 1 min)", name, client, mine.size(), MAX_FAILURES);
         return Result.WRONG;
     }
 
