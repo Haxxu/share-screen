@@ -38,6 +38,8 @@ Note: "the viewer automatically adjusts quality" is really done by the **sender*
 
 **Audio and echo (confirmed in real use):** sharing a **tab** sends only that tab's audio. Sharing a **window or the entire screen** with audio sends **system audio**, which also contains your friend's voice coming out of Discord, so they hear themselves echoed ~0.5 s later. Your microphone is never captured (it is an input, not an output). The app cannot separate Discord from the mix (the browser hands over one mixed stream), so the Share page now **shows the audio source** (tab vs system, re-checked every second because the source can be switched mid-stream) with a warning, and has a **send-audio toggle** (`track.enabled`, takes effect instantly, no renegotiation). Fixes outside the app: share a tab, or set Discord's Output Device to something other than the Windows default device.
 
+**Window audio (Chrome 141+):** the app requests `windowAudio: "window"`, so when a **window** is picked Chrome can offer **that window's audio only** instead of system audio. It is only a hint (Chrome may ignore it on some platforms), so the Share page still checks the real source: a window with an audio track not labelled "System" is treated as window audio. Tab sharing is not ideal for video: while a tab is captured, Chrome keeps fullscreen inside the tab, so YouTube cannot fill the sharer's screen.
+
 ---
 
 ## 2. Non-functional requirements (the 7 Đ questions)

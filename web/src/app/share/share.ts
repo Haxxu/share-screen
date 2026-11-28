@@ -56,7 +56,7 @@ const AUDIO_KEY = 'shareAudio';
  *  - monitor / window + audio → âm thanh TOÀN HỆ THỐNG: có cả giọng người khác phát ra từ Discord
  *    → người xem nghe lại giọng mình (echo). Lỗi bạn bè gặp thật khi dùng.
  */
-export type AudioSource = 'none' | 'tab' | 'system' | 'unknown';
+export type AudioSource = 'none' | 'tab' | 'window' | 'system' | 'unknown';
 /** sessionStorage: chỉ nhớ trong TAB này, đóng tab là quên (khác localStorage nhớ mãi). */
 const PASSWORD_KEY = 'sharePassword';
 /** Phòng đang giữ (code + ownerToken), sessionStorage: F5 vẫn còn → lấy lại đúng phòng cũ (GĐ6). */
@@ -128,7 +128,13 @@ export class Share {
     if (!this.hasAudio()) return 'none';
     const s = this.surface();
     if (s === 'browser') return 'tab';
-    if (s === 'monitor' || s === 'window') return 'system';
+    if (s === 'monitor') return 'system';
+    if (s === 'window') {
+      // Cửa sổ: Chrome có thể đã cho âm thanh RIÊNG cửa sổ (windowAudio) hoặc lùi về âm thanh hệ thống.
+      // Không có API báo thẳng → đoán theo tên track: track hệ thống trên Windows thường tên "System Audio".
+      const label = this.stream()?.getAudioTracks()[0]?.label ?? '';
+      return /system/i.test(label) ? 'system' : 'window';
+    }
     return 'unknown';
   });
   /** Gửi âm thanh hay không. Tắt bằng track.enabled = false: người xem nhận im lặng ngay, KHÔNG cần kết nối lại. */
@@ -264,6 +270,11 @@ export class Share {
       const options = {
         video: this.videoConstraints(),
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        // Chọn CỬA SỔ → xin âm thanh của RIÊNG cửa sổ đó (Chrome 141+), không phải cả hệ thống
+        // (cả hệ thống = dính giọng Discord → người xem nghe vọng). Chỉ là GỢI Ý: Chrome có thể bỏ qua
+        // trên một số nền tảng → app vẫn kiểm tra lại nguồn âm thanh thật (audioSource) và cảnh báo.
+        windowAudio: 'window',
+        // Chọn CẢ MÀN HÌNH → vẫn cho phép âm thanh hệ thống (không có lựa chọn nào khác).
         systemAudio: 'include',
         selfBrowserSurface: 'exclude',
         surfaceSwitching: 'include',

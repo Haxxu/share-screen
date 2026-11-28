@@ -166,14 +166,21 @@
       @case ('tab') {
         <p class="ok">🔊 Âm thanh: <b>chỉ tiếng của tab</b> đang share. Không dính tiếng Discord.</p>
       }
+      @case ('window') {
+        <p class="ok">
+          🔊 Âm thanh: <b>chỉ tiếng của cửa sổ</b> đang share (track: "{{ stream()?.getAudioTracks()?.[0]?.label }}").
+          Kiểm tra: nhờ bạn nói trên Discord, nếu họ không nghe vọng là đúng.
+        </p>
+      }
       @case ('system') {
         <div class="warn-banner">
           <p>
             ⚠️ Âm thanh: <b>toàn hệ thống</b>. Có cả <b>giọng bạn bè phát ra từ Discord</b> → họ sẽ nghe lại giọng mình (vọng).
           </p>
           <p class="small">
-            Cách tránh: share <b>một tab</b> thay vì cửa sổ/màn hình · hoặc trong Discord chọn <b>Output Device</b> khác
-            thiết bị mặc định của Windows · hoặc tắt gửi âm thanh bên dưới.
+            Cách tránh: share <b>một cửa sổ</b> và chọn âm thanh <b>của cửa sổ</b> (không phải "hệ thống") trong hộp thoại
+            của Chrome · hoặc share <b>một tab</b> · hoặc trong Discord chọn <b>Output Device</b> khác thiết bị mặc định
+            của Windows · hoặc tắt gửi âm thanh bên dưới.
           </p>
         </div>
       }
