@@ -135,16 +135,20 @@ video {
   white-space: nowrap;
 }
 
-/* Màn hình cảm ứng: nút to hơn (≥ 48px theo khuyến nghị), bỏ thanh âm lượng và gợi ý phím tắt */
+/* Màn hình cảm ứng: nút to hơn (≥ 48px theo khuyến nghị), bỏ gợi ý phím tắt.
+   GIỮ thanh âm lượng: phím âm lượng của máy chỉnh chung cả Discord lẫn video, người xem cần cân riêng. */
 @media (pointer: coarse) {
   .icon-btn {
     width: 52px;
     height: 52px;
     font-size: 26px;
   }
-  .volume,
   .hint {
     display: none;
+  }
+  .volume {
+    width: 90px;
+    height: 32px; /* vùng chạm cao hơn cho ngón tay */
   }
   .unmute {
     padding: 12px 18px;
@@ -158,4 +162,17 @@ video {
     border-radius: 0;
     max-height: none;
   }
+}
+
+.vol-label {
+  min-width: 42px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* Trên 100% = đang khuếch đại bằng Web Audio */
+.vol-label.boost {
+  color: #e3b341;
+  font-weight: 700;
 }

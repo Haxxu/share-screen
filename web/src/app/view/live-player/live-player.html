@@ -1,5 +1,6 @@
 <!-- Không có thuộc tính controls: dùng thanh điều khiển tự làm bên dưới -->
-<video #video [appSrcObject]="stream()" autoplay playsinline [muted]="muted()"
+<!-- Khi âm thanh đi qua Web Audio (cho phép > 100%), <video> luôn tắt tiếng để không phát 2 lần -->
+<video #video [appSrcObject]="stream()" autoplay playsinline [muted]="muted() || webAudio()"
   (resize)="onVideoResize(video)" (pointerup)="onSurfaceTap($event)" (dblclick)="onDoubleClick()"></video>
 
 <div class="top">
@@ -15,9 +16,10 @@
     title="Tắt/bật tiếng (M)">
     {{ muted() || volume() === 0 ? '🔇' : volume() < 0.5 ? '🔉' : '🔊' }}
   </button>
-  <!-- Thanh âm lượng: chỉ hiện với chuột. Điện thoại chỉnh bằng phím âm lượng của máy. -->
-  <input class="volume" type="range" min="0" max="1" step="0.05" aria-label="Âm lượng"
+  <!-- Hiện cả trên điện thoại: phím âm lượng của máy chỉnh CHUNG cả Discord lẫn video, không cân được 2 bên -->
+  <input class="volume" type="range" min="0" [max]="maxVolume" step="0.05" aria-label="Âm lượng"
     [value]="muted() ? 0 : volume()" (input)="setVolume(+$any($event.target).value)" />
+  <span class="vol-label" [class.boost]="!muted() && volume() > 1">{{ muted() ? 0 : (volume() * 100).toFixed(0) }}%</span>
 
   <span class="spacer"></span>
   <span class="hint">F: toàn màn hình · M: tiếng · ↑↓: âm lượng</span>
