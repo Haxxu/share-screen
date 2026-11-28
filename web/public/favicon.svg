@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Icon tab: màn hình đang phát (nút play) + chấm đỏ LIVE. Vẽ bằng nét dày để vẫn rõ ở cỡ 16×16 px. -->
+  <rect width="64" height="64" rx="14" fill="#5b8cff"/>
+  <rect x="9" y="15" width="44" height="29" rx="4" fill="none" stroke="#fff" stroke-width="5"/>
+  <path d="M31 44v7M21 52h20" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <path d="M26 22.5v14l12-7z" fill="#fff"/>
+  <circle cx="52" cy="13" r="8.5" fill="#e5534b" stroke="#5b8cff" stroke-width="3"/>
+</svg>
