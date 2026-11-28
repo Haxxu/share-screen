@@ -104,16 +104,20 @@ export class LivePlayer {
       this.audioCtx = new AudioContext();
       this.gain = this.audioCtx.createGain();
       // Khuếch đại tới 400% mà vẫn RÕ. Tín hiệu số tối đa là 1.0: nhân 4 lần âm thanh vốn đã to thì sẽ vượt
-      // → loa "rè" (clipping, đã đo được đỉnh 2.0 ở mức 200%). Vì vậy xử lý 2 tầng, giống "chuẩn hoá âm lượng":
-      //  1. Compressor nhẹ (4:1, knee mềm): kéo phần nhỏ lên nhiều, phần to lên ít → to hơn mà không méo.
-      //  2. Limiter (20:1, ngưỡng -1 dB, phản ứng rất nhanh): chỉ chặn những đỉnh còn sót, chốt chặn cuối cùng.
-      // Chỉ 1 limiter mạnh thì ở 400% nó phải ép liên tục → tiếng "bơm" phập phồng, nghe không rõ.
+      // → loa "rè" (clipping). Vì vậy xử lý theo kiểu "chuẩn hoá âm lượng":
+      //  1. Compressor (8:1, ngưỡng -36 dB): ép dải động → phần nhỏ được kéo lên gần phần to.
+      //  2. Make-up gain ×2: bù lại độ to bị ép mất → tiếng nhỏ nghe TO hơn thật sự.
+      //  3. Limiter (20:1, ngưỡng -1 dB, phản ứng 1 ms): chặn các đỉnh còn sót, chốt chặn cuối cùng.
+      // Chọn bằng ĐO (OfflineAudioContext, 3 mức nguồn nhỏ/vừa/to): so với bản 4:1 -24 dB trước đó, nguồn nhỏ
+      // to hơn ~30% (RMS 0.211 → 0.275) và nguồn to hết hẳn clip (130 mẫu → 0).
       const compressor = this.audioCtx.createDynamicsCompressor();
-      compressor.threshold.value = -24;
-      compressor.knee.value = 12;
-      compressor.ratio.value = 4;
-      compressor.attack.value = 0.01;
-      compressor.release.value = 0.25;
+      compressor.threshold.value = -36;
+      compressor.knee.value = 10;
+      compressor.ratio.value = 8;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+      const makeup = this.audioCtx.createGain();
+      makeup.gain.value = 2;
 
       const limiter = this.audioCtx.createDynamicsCompressor();
       limiter.threshold.value = -1;
@@ -123,7 +127,8 @@ export class LivePlayer {
       limiter.release.value = 0.05;
 
       this.gain.connect(compressor);
-      compressor.connect(limiter);
+      compressor.connect(makeup);
+      makeup.connect(limiter);
       limiter.connect(this.audioCtx.destination);
       this.limiter = limiter;
       this.connectSource(this.stream());

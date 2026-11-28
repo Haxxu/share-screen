@@ -43,6 +43,8 @@ Mỗi thứ đều hợp lý, nhưng làm **tất cả cùng lúc** chính là o
 ✅ **Âm thanh của riêng cửa sổ (Chrome 141+):** app xin `windowAudio: "window"`, nên khi chọn **cửa sổ** Chrome có thể đề nghị **chỉ âm thanh của cửa sổ đó** thay vì cả hệ thống. Đây chỉ là gợi ý (Chrome có thể bỏ qua trên một số nền tảng), nên trang Share vẫn kiểm tra nguồn thật: cửa sổ có track âm thanh không mang tên "System" thì coi là âm thanh cửa sổ. Share tab không hợp để xem video: khi tab đang bị capture, Chrome giữ fullscreen bên trong tab, YouTube không phủ kín màn hình người share được. Kết quả trên Windows: Chrome chỉ đề nghị âm thanh hệ thống, nên `windowAudio` chưa giúp được.
 
 ✅ **Âm lượng phía người xem:** phím âm lượng của điện thoại chỉnh chung cả Discord lẫn video, nên player luôn hiện thanh âm lượng riêng (0–400 %). Trên 100 % thì âm thanh đi qua Web Audio: `GainNode` → compressor nhẹ (4:1, -24 dB) → limiter (20:1, -1 dB). Đo offline: nguồn to ở 400 % nếu không xử lý thì đỉnh 4.75, 34 nghìn mẫu bị rè; qua chuỗi này đỉnh 0.96, 0 mẫu rè; nguồn nhỏ to lên khoảng 3.5 lần, không rè. Nguồn vốn đã to thì không thể to hơn mức tối đa, chỉ sạch hơn; `<video>` vẫn gắn stream nhưng tắt tiếng, vì Chrome chỉ đưa stream WebRTC vào Web Audio khi có media element đang "tiêu thụ" nó.
+
+✅ **To hơn mà vẫn sạch (đo offline, 3 mức nguồn):** chuỗi xử lý là gain → compressor (8:1, -36 dB) → make-up ×2 → limiter (-1 dB). So với bản compressor 4:1 trước đó, nguồn nhỏ to hơn khoảng 30 % (RMS 0.211 → 0.275), nguồn to hết hẳn rè (130 → 0 mẫu). Phía gửi cũng nâng bitrate Opus từ ~32 kbps (mặc định cho giọng nói) lên 128 kbps bằng `setParameters`.
 → Cần một **spike** (thử nhanh) ở GĐ1 để kiểm chứng. Cách lách nếu cần: cho Discord phát ra một thiết bị âm thanh khác.
 
 **Out of scope (MVP):** recording · chat text · người xem chọn độ phân giải · share từ điện thoại · đăng nhập tài khoản · …(bạn thêm)
@@ -342,7 +344,9 @@ sequenceDiagram
 | `room-closed` | B → V | – | Sharer đóng WebSocket |
 | `error` | B → * | `code`, `message` | `ROOM_NOT_FOUND`, `ROOM_FULL`, `BAD_JSON`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `BAD_ROLE`, `NOT_IN_ROOM`, `NO_TARGET`, `TOO_LARGE` |
 
-**Mã đóng WebSocket:** `4001 replaced` = tab này bị tab mới của cùng `viewerId` thay thế → viewer tự đóng video. `4003 too many attempts` = sai mật khẩu Share 3 lần trên 1 kết nối.
+**Mã đóng WebSocket:** `4001 replaced` = tab này bị tab mới của cùng `viewerId` thay thế → viewer tự đóng video. `4003 too many attempts` = sai mật khẩu Share 3 lần trên 1 kết nối. `4004 kicked` = người share đã mời người xem ra (không tự nối lại). `4005 idle timeout` = 70 s không có tin nào (kể cả ping), server trả slot (client nối lại bình thường).
+
+**Mật khẩu người xem + Mời ra (sau GĐ6):** một mật khẩu chung (`share-password`) cho cả tạo phòng lẫn vào xem; `join-room` có thêm `password`, kiểm tra TRƯỚC khi chiếm slot. Sai 10 lần/phút **cùng một IP** (lấy từ header `CF-Connecting-IP` của Cloudflare) thì khoá IP đó 5 phút; IP khác không bị ảnh hưởng, nên bot đoán mò không khoá được bạn bè. Tin mới `kick-viewer` {`viewerId`} (chỉ sharer). Server quét mỗi 20 s, đóng kết nối im lặng quá 70 s, để kết nối chết của điện thoại không giữ slot. Các lần bị `ROOM_FULL` được ghi log với IP đã che bớt.
 
 **Mật khẩu Share (GĐ5):** `create-room` có thêm field `password` khi server bật `signaling.share-password`. Lỗi: `AUTH_REQUIRED`, `AUTH_FAILED`, `AUTH_LOCKED`. Viewer không cần mật khẩu.
 

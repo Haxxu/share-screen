@@ -21,6 +21,19 @@
       </div>
     </section>
   }
+  @case ('password') {
+    <section class="login">
+      <h2>🔒 Phòng này cần mật khẩu</h2>
+      <form class="actions" (submit)="$event.preventDefault(); submitPassword(vpw.value)">
+        <input #vpw class="link" type="password" autocomplete="current-password" placeholder="Mật khẩu" autofocus />
+        <button type="submit">Vào xem</button>
+      </form>
+      @if (passwordError()) {
+        <p class="error">{{ passwordError() }}</p>
+      }
+      <p class="muted small">Hỏi người chia sẻ mật khẩu (qua Discord).</p>
+    </section>
+  }
   @case ('joining') {
     <p class="muted">Đang vào phòng…</p>
   }

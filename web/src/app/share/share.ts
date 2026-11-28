@@ -47,6 +47,8 @@ const RES_KEY = 'shareResolution';
 const FPS_KEY = 'shareFps';
 const MODE_KEY = 'shareMode';
 const CODEC_KEY = 'shareCodec';
+/** Trần bitrate âm thanh (Opus): 128 kbps = chất lượng nhạc, thay cho ~32 kbps mặc định dành cho giọng nói. */
+const AUDIO_BITRATE = 128_000;
 /** Có gửi âm thanh cho người xem không (nhớ cho lần sau). */
 const AUDIO_KEY = 'shareAudio';
 
@@ -429,6 +431,25 @@ export class Share {
     // Mạng/CPU không đủ thì hy sinh cái gì: Game → giữ fps, giảm độ nét. Chữ → giữ độ nét, giảm fps (DESIGN #4).
     params.degradationPreference = this.mode() === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
     await sender.setParameters(params);
+    await this.applyAudioBitrate(pc);
+  }
+
+  /**
+   * Âm thanh: WebRTC mặc định cho Opus khoảng 32 kbps, tối ưu cho GIỌNG NÓI (giống Discord call).
+   * Với nhạc/game thì nghe "mỏng", nhòe. Nâng trần lên 128 kbps (chất lượng nhạc); chỉ ~0.13 Mbps,
+   * không đáng kể so với video 7–23 Mbps. Dùng setParameters (API chuẩn), KHÔNG sửa SDP bằng tay.
+   */
+  private async applyAudioBitrate(pc: RTCPeerConnection): Promise<void> {
+    const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+    if (!sender) return;
+    const params = sender.getParameters();
+    if (!params.encodings?.length) return;
+    params.encodings[0].maxBitrate = AUDIO_BITRATE;
+    try {
+      await sender.setParameters(params);
+    } catch (e) {
+      console.warn('Không đặt được bitrate âm thanh', e);
+    }
   }
 
   // ------------------------------------------------------------------ monitor
@@ -540,6 +561,18 @@ export class Share {
         ? list.map((v) => (v.id === id ? { id, state, route: route ?? (state === 'connected' ? v.route : undefined) } : v))
         : [...list, { id, state, route }],
     );
+  }
+
+  /**
+   * Mời một người xem ra (vd: lạ mặt chiếm slot). Server đóng kết nối của họ với mã 4004, trang của họ
+   * KHÔNG tự nối lại. Nếu họ có link + mật khẩu thì vẫn vào lại được bằng tay → muốn chặn hẳn: đổi mật khẩu.
+   */
+  protected kickViewer(viewerId: string): void {
+    if (!confirm('Mời người xem này ra khỏi phòng?')) return;
+    this.signaling.send({ type: 'kick-viewer', viewerId });
+    this.present.delete(viewerId);
+    this.closePeer(viewerId);
+    this.viewers.update((list) => list.filter((v) => v.id !== viewerId));
   }
 
   protected async copyLink(): Promise<void> {

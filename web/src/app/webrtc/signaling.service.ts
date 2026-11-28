@@ -27,6 +27,8 @@ export type SocketState = 'connecting' | 'open' | 'reconnecting' | 'gave-up' | '
 export const CLOSE_REPLACED = 4001;
 /** Server ngắt vì sai mật khẩu quá nhiều lần. */
 export const CLOSE_TOO_MANY_ATTEMPTS = 4003;
+/** Người share đã mời người xem này ra khỏi phòng. */
+export const CLOSE_KICKED = 4004;
 /** Mã đóng tự dùng khi chủ động nối lại (heartbeat chết, reconnectNow). */
 const CLOSE_RECONNECT = 4000;
 
@@ -143,8 +145,9 @@ export class SignalingService implements OnDestroy {
       if (this.socket !== socket) return; // socket cũ, đã thay bằng socket mới
       clearInterval(this.keepalive);
       this.closeCode.set(e.code);
-      // Không nối lại khi: rời trang, bị tab mới thay thế, hoặc bị server ngắt vì sai mật khẩu.
-      if (this.stopped || e.code === CLOSE_REPLACED || e.code === CLOSE_TOO_MANY_ATTEMPTS) {
+      // Không nối lại khi: rời trang, bị tab mới thay thế, bị server ngắt vì sai mật khẩu, hoặc bị mời ra.
+      // (4005 "idle timeout" = server dọn kết nối chết lặng → VẪN nối lại bình thường.)
+      if (this.stopped || e.code === CLOSE_REPLACED || e.code === CLOSE_TOO_MANY_ATTEMPTS || e.code === CLOSE_KICKED) {
         this.state.set('closed');
         return;
       }

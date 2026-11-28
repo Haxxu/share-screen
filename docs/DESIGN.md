@@ -42,6 +42,8 @@ Note: "the viewer automatically adjusts quality" is really done by the **sender*
 
 **Viewer volume:** the phone's hardware volume keys change Discord and the stream together, so the player always shows its own volume slider (0–400 %). Above 100 % the audio goes through Web Audio: `GainNode` → gentle compressor (4:1, -24 dB) → limiter (20:1, -1 dB). Measured offline: a loud source at 400 % peaks at 4.75 with 34k clipped samples without processing, 0.96 with 0 clipped through this chain; a quiet source gets ~3.5× louder with no clipping. A loud source cannot get louder than full scale, only cleaner; the `<video>` element stays muted but attached, since Chrome only feeds a remote WebRTC stream into Web Audio while a media element consumes it.
 
+**Louder, still clean (measured offline, 3 source levels):** the chain is gain → compressor (8:1, -36 dB) → make-up gain ×2 → limiter (-1 dB). Compared with the previous 4:1 compressor, a quiet source is ~30 % louder (RMS 0.211 → 0.275) and a loud source no longer clips (130 → 0 samples). The sender also raises the Opus bitrate from WebRTC's ~32 kbps voice default to 128 kbps via `setParameters`.
+
 ---
 
 ## 2. Non-functional requirements (the 7 Đ questions)
@@ -181,7 +183,8 @@ sequenceDiagram
 | `create-room` | S → B | `password`? | Sending twice returns the same room (idempotent) |
 | `resume-room` | S → B | `code`, `ownerToken`, `password`? | Reclaim a room after a disconnect; re-create with the same code if the server lost it |
 | `room-created` | B → S | `code`, `ownerToken`, `resumed`, `iceServers` | Code and token: 22 chars base64url, 128 bits each |
-| `join-room` | V → B | `code`, `viewerId`, `connected` | `viewerId` lives in localStorage |
+| `join-room` | V → B | `code`, `viewerId`, `connected`, `password`? | `viewerId` lives in localStorage. Password = the shared `share-password`, checked before taking a slot |
+| `kick-viewer` | S → B | `viewerId` | Sharer only. The viewer's connection is closed with 4004 |
 | `joined` | B → V | `state` (WAITING/LIVE), `iceServers` | |
 | `viewer-joined` | B → S | `viewerId`, `connected` | Also sent for every current viewer after `resume-room` |
 | `viewer-left` | B → S | `viewerId` | |
@@ -190,11 +193,12 @@ sequenceDiagram
 | `room-closed` | B → V | – | The sharer did not come back within the grace period |
 | `error` | B → * | `code`, `message` | `ROOM_NOT_FOUND`, `ROOM_FULL`, `BAD_JSON`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `BAD_ROLE`, `NOT_IN_ROOM`, `NO_TARGET`, `TOO_LARGE`, `AUTH_REQUIRED`, `AUTH_FAILED`, `AUTH_LOCKED`, `RESUME_DENIED` |
 
-**Close codes:** `4001 replaced` = this tab was replaced by a newer tab with the same `viewerId` (the old tab stops its video). `4003 too many attempts` = 3 wrong passwords on one connection.
+**Close codes:** `4001 replaced` = this tab was replaced by a newer tab with the same `viewerId` (the old tab stops its video). `4003 too many attempts` = 3 wrong passwords on one connection. `4004 kicked` = the sharer removed this viewer (no auto-reconnect). `4005 idle timeout` = no message (not even a ping) for 70 s, the server freed the slot (the client reconnects normally).
 
 **Server rules:**
 - Room full (`maxViewers`) → `ROOM_FULL`. Same `viewerId` joining again → the **old session is closed** ("newest wins").
-- Wrong password 10 times within a minute (server-wide) → room creation is locked for 5 minutes, even for the right password.
+- One password, two gates: creating a room (sharer) and joining (viewer) both use `share-password`. Wrong password 10 times within a minute **from the same IP** (taken from Cloudflare's `CF-Connecting-IP`, trusted because the server only listens on 127.0.0.1) → that IP is locked for 5 minutes, even for the right password. Other IPs are unaffected, so a guessing bot cannot lock your friend out.
+- Every 20 s the server closes connections that sent nothing for 70 s (clients ping every 25 s), so a dead phone connection cannot hold the only viewer slot. `ROOM_FULL` rejections are logged with a masked IP.
 - `iceServers` (STUN + short-lived TURN credentials) are only handed to someone who created or joined a valid room.
 
 ---
@@ -232,7 +236,9 @@ sequenceDiagram
 | P2P blocked by NAT (4G/5G) | No picture | Clear error message; optional TURN |
 | Junk / oversized / malformed messages | Could crash the handler | Validation, 64 KB limit, `error` replies |
 | Guessing a room code | Watching uninvited | 128-bit codes; room full → refused |
-| Guessing the sharer password | Using your server and TURN | Backend check, constant-time compare, 3 tries per connection, 10/min global lock |
+| A stale or dead connection holds the viewer slot | Your friend gets "room full" | Idle connections closed after 70 s; sharer can **Kick**; rejections logged |
+| A stranger with the link joins | Watching uninvited | Shared password for viewers; Kick button |
+| Guessing the password | Using your server and TURN, or watching | Backend check, constant-time compare, 3 tries per connection, 10/min lock **per IP** |
 | Window closed with X / script killed | Tunnel could stay open to the internet | Windows Job Object kills Spring Boot and cloudflared |
 | Browser caches an old `index.html` | Users see an old UI | `index.html` is `no-cache`; hashed assets are immutable |
 | Network or CPU too slow | Lower quality | Congestion control + `degradationPreference` per Game/Text mode; stats panel shows the reason |

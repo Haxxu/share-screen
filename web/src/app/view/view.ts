@@ -2,7 +2,9 @@ import { Component, DestroyRef, OnInit, computed, effect, inject, input, signal,
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import {
+  CLOSE_KICKED,
   CLOSE_REPLACED,
+  CLOSE_TOO_MANY_ATTEMPTS,
   MAX_RECONNECT_ATTEMPTS,
   ServerMessage,
   SignalDescription,
@@ -14,7 +16,7 @@ import { PeerLink, describeRoute, getSelectedRoute } from '../webrtc/webrtc';
 /**
  * recovering (GĐ6): đã từng xem được, giờ video chập chờn/mất → đang tự hồi phục, KHÔNG bắt người xem F5.
  */
-type Phase = 'no-code' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'recovering' | 'ended';
+type Phase = 'no-code' | 'password' | 'joining' | 'waiting' | 'connecting' | 'watching' | 'recovering' | 'ended';
 
 /** Video mất quá lâu (sharer ICE restart cũng không cứu được) → nối lại từ đầu. */
 const RECOVER_TIMEOUT_MS = 15_000;
@@ -23,6 +25,8 @@ const MAX_REJOINS = 3;
 /** Server vừa restart: phòng chưa có lại cho tới khi sharer nối lại → thử join lại mỗi 3 s, tối đa ~1 phút. */
 const ROOM_RETRY_MS = 3_000;
 const MAX_ROOM_RETRIES = 20;
+/** Mật khẩu (dùng chung với người share). localStorage: mở lại link hôm sau không phải gõ lại. */
+const VIEW_PASSWORD_KEY = 'viewPassword';
 
 /**
  * Định danh người xem, lưu ở localStorage → mọi tab cùng trình duyệt dùng chung một id.
@@ -61,6 +65,7 @@ export class View implements OnInit {
   /** Đường kết nối đang dùng: host / srflx / relay (GĐ3). */
   protected readonly route = signal('');
   protected readonly replaced = computed(() => this.signaling.closeCode() === CLOSE_REPLACED);
+  protected readonly passwordError = signal('');
 
   private peer: PeerLink | null = null;
   private iceServers: RTCIceServer[] | undefined;
@@ -90,6 +95,21 @@ export class View implements OnInit {
         });
       }
     });
+
+    // Bị người share mời ra, hoặc sai mật khẩu quá nhiều lần → dừng hẳn, không tự nối lại.
+    effect(() => {
+      const code = this.signaling.closeCode();
+      if (code === CLOSE_KICKED || code === CLOSE_TOO_MANY_ATTEMPTS) {
+        untracked(() => {
+          this.closePeer();
+          this.end(
+            code === CLOSE_KICKED
+              ? 'Người chia sẻ đã mời bạn ra khỏi phòng.'
+              : 'Sai mật khẩu quá nhiều lần. Tải lại trang để thử lại.',
+          );
+        });
+      }
+    });
   }
 
   ngOnInit(): void {
@@ -107,11 +127,13 @@ export class View implements OnInit {
   private sendJoin(): void {
     const code = this.code();
     if (!code || this.phase() === 'ended') return;
+    const password = localStorage.getItem(VIEW_PASSWORD_KEY);
     this.signaling.send({
       type: 'join-room',
       code,
       viewerId: getViewerId(),
       connected: this.peer?.pc.connectionState === 'connected',
+      ...(password ? { password } : {}),
     });
   }
 
@@ -160,6 +182,13 @@ export class View implements OnInit {
         this.end('Người chia sẻ đã đóng phòng.');
         break;
       case 'error':
+        // Phòng yêu cầu mật khẩu → hiện ô nhập. Sai thì xoá mật khẩu đã lưu.
+        if (msg.code.startsWith('AUTH_')) {
+          if (msg.code !== 'AUTH_REQUIRED') localStorage.removeItem(VIEW_PASSWORD_KEY);
+          this.passwordError.set(msg.code === 'AUTH_REQUIRED' ? '' : msg.message);
+          this.phase.set('password');
+          return;
+        }
         // Đã từng ở trong phòng mà giờ "không tìm thấy": thường là server vừa restart, phòng sẽ có lại
         // khi sharer nối lại (resume-room). Chờ và thử lại, không báo lỗi ngay.
         if (msg.code === 'ROOM_NOT_FOUND' && this.joinedOnce && this.roomRetries < MAX_ROOM_RETRIES) {
@@ -285,6 +314,14 @@ export class View implements OnInit {
     this.phase.set('joining');
     if (this.signaling.state() === 'open') this.signaling.reconnectNow();
     else this.signaling.retryNow();
+  }
+
+  protected submitPassword(password: string): void {
+    if (!password) return;
+    localStorage.setItem(VIEW_PASSWORD_KEY, password);
+    this.passwordError.set('');
+    this.phase.set('joining');
+    this.sendJoin();
   }
 
   protected goToRoom(code: string): void {

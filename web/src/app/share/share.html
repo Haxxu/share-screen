@@ -119,7 +119,12 @@
   <h2>Người xem ({{ viewers().length }})</h2>
   @for (v of viewers(); track v.id) {
     <div class="viewer">
-      <p class="mono">{{ v.id.slice(0, 8) }}… · <b>{{ v.state }}</b>@if (v.route) { · {{ v.route }} }</p>
+      <div class="viewer-head">
+        <p class="mono">{{ v.id.slice(0, 8) }}… · <b>{{ v.state }}</b>@if (v.route) { · {{ v.route }} }</p>
+        <button class="danger small-btn" (click)="kickViewer(v.id)" title="Ngắt người xem này và không cho tự nối lại">
+          Mời ra
+        </button>
+      </div>
       @if (stats()[v.id]; as s) {
         <div class="stats">
           <div><span>Độ phân giải</span><b>{{ s.width }}×{{ s.height }}</b></div>

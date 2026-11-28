@@ -1,7 +1,7 @@
 package dev.screenshare.signaling.ws;
 
 import dev.screenshare.signaling.SignalingProperties;
-import dev.screenshare.signaling.auth.ShareAuth;
+import dev.screenshare.signaling.auth.PasswordGate;
 import dev.screenshare.signaling.ice.IceServerProvider;
 import dev.screenshare.signaling.room.Room;
 import dev.screenshare.signaling.room.RoomRegistry;
@@ -16,9 +16,11 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -43,7 +45,13 @@ public class SignalingHandler extends TextWebSocketHandler {
     static final CloseStatus REPLACED = new CloseStatus(4001, "replaced");
     /** Sai mật khẩu quá nhiều lần trên cùng một kết nối. */
     static final CloseStatus TOO_MANY_ATTEMPTS = new CloseStatus(4003, "too many attempts");
+    /** Người share bấm "Mời ra". Client KHÔNG tự nối lại với mã này. */
+    static final CloseStatus KICKED = new CloseStatus(4004, "kicked");
+    /** Quá lâu không có tin nào (kể cả ping 25 s) → kết nối đã chết lặng, trả slot. Client sẽ tự nối lại. */
+    static final CloseStatus IDLE = new CloseStatus(4005, "idle timeout");
     private static final int MAX_ATTEMPTS_PER_SESSION = 3;
+    /** Client ping mỗi 25 s → 70 s không thấy gì = đã lỡ 2 lần ping liên tiếp. */
+    private static final Duration IDLE_TIMEOUT = Duration.ofSeconds(70);
 
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
@@ -53,10 +61,15 @@ public class SignalingHandler extends TextWebSocketHandler {
     private static final String ATTR_ROOM = "room";
     private static final String ATTR_VIEWER = "viewerId";
     private static final String ATTR_ATTEMPTS = "authAttempts";
+    private static final String ATTR_CLIENT = "client";
+    private static final String ATTR_LAST_SEEN = "lastSeen";
 
     private final RoomRegistry rooms;
     private final IceServerProvider ice;
-    private final ShareAuth auth;
+    private final PasswordGate shareGate;
+    private final PasswordGate viewGate;
+    /** Mọi kết nối đang mở, để quét định kỳ tìm kết nối chết lặng. */
+    private final Map<String, WebSocketSession> open = new ConcurrentHashMap<>();
     private final ObjectMapper json;
     private final int maxMessageBytes;
 
@@ -69,14 +82,18 @@ public class SignalingHandler extends TextWebSocketHandler {
         return t;
     });
 
-    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice, ShareAuth auth, ObjectMapper json,
-            SignalingProperties props, @Value("${signaling.room-grace:60s}") Duration roomGrace) {
+    public SignalingHandler(RoomRegistry rooms, IceServerProvider ice,
+            @Qualifier("shareGate") PasswordGate shareGate, @Qualifier("viewGate") PasswordGate viewGate,
+            ObjectMapper json, SignalingProperties props,
+            @Value("${signaling.room-grace:60s}") Duration roomGrace) {
         this.roomGrace = roomGrace;
         this.rooms = rooms;
         this.ice = ice;
-        this.auth = auth;
+        this.shareGate = shareGate;
+        this.viewGate = viewGate;
         this.json = json;
         this.maxMessageBytes = props.maxMessageBytes();
+        scheduler.scheduleWithFixedDelay(this::closeIdleSessions, 20, 20, TimeUnit.SECONDS);
     }
 
     /** Tin client gửi lên. Field nào không dùng thì null. */
@@ -85,6 +102,16 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
+        // IP thật của client: đi qua Cloudflare Tunnel thì địa chỉ kết nối luôn là 127.0.0.1 (cloudflared),
+        // IP thật nằm ở header CF-Connecting-IP. Tin header này được vì server chỉ nghe 127.0.0.1:
+        // từ ngoài KHÔNG gọi thẳng vào được, mọi request đều phải qua Cloudflare.
+        String cfIp = raw.getHandshakeHeaders().getFirst("CF-Connecting-IP");
+        String client = cfIp != null ? cfIp
+                : raw.getRemoteAddress() != null ? raw.getRemoteAddress().getAddress().getHostAddress() : "unknown";
+        raw.getAttributes().put(ATTR_CLIENT, client);
+        raw.getAttributes().put(ATTR_LAST_SEEN, System.nanoTime());
+        open.put(raw.getId(), raw);
+
         // WebSocketSession KHÔNG cho phép 2 luồng cùng sendMessage (sẽ ném IllegalStateException).
         // Ở đây nhiều luồng có thể gửi vào cùng 1 session (vd: sharer + server cùng gửi cho viewer),
         // nên bọc bằng decorator: nó xếp hàng các tin và gửi lần lượt.
@@ -94,6 +121,7 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession raw, TextMessage message) throws IOException {
+        raw.getAttributes().put(ATTR_LAST_SEEN, System.nanoTime());
         WebSocketSession session = safe(raw);
         if (message.getPayloadLength() > maxMessageBytes) {
             sendError(session, "TOO_LARGE", "Tin quá lớn");
@@ -118,6 +146,7 @@ public class SignalingHandler extends TextWebSocketHandler {
             case "create-room" -> createRoom(session, msg);
             case "resume-room" -> resumeRoom(session, msg);
             case "join-room" -> joinRoom(session, msg);
+            case "kick-viewer" -> kickViewer(session, msg);
             case "offer", "answer", "ice-candidate" -> relay(session, msg);
             case "stream-started" -> setStreamState(session, Room.State.LIVE, "stream-started");
             case "stream-stopped" -> setStreamState(session, Room.State.WAITING, "stream-stopped");
@@ -136,7 +165,7 @@ public class SignalingHandler extends TextWebSocketHandler {
             sendError(session, "BAD_ROLE", "Session này đã là viewer");
             return;
         }
-        if (!authorize(session, msg.password())) {
+        if (!authorize(session, shareGate, msg.password())) {
             return;
         }
         Room room = rooms.create(session);
@@ -171,7 +200,7 @@ public class SignalingHandler extends TextWebSocketHandler {
                 return;
             }
             case ResumeResult.NotFound nf -> {
-                if (!authorize(session, msg.password())) return;
+                if (!authorize(session, shareGate, msg.password())) return;
                 Optional<Room> fresh = rooms.recreate(msg.code(), msg.ownerToken(), session);
                 if (fresh.isEmpty()) {
                     sendError(session, "RESUME_DENIED", "Không lấy lại được phòng này");
@@ -203,13 +232,16 @@ public class SignalingHandler extends TextWebSocketHandler {
         send(session, out);
     }
 
-    /** Kiểm tra mật khẩu Share (GĐ5). Sai quá 3 lần trên 1 kết nối → ngắt kết nối. */
-    private boolean authorize(WebSocketSession session, String password) throws IOException {
-        switch (auth.check(password)) {
+    /**
+     * Kiểm tra mật khẩu (Share: tạo phòng · View: vào phòng). Bộ đếm sai tính theo IP client (PasswordGate).
+     * Sai quá 3 lần trên 1 kết nối → ngắt kết nối.
+     */
+    private boolean authorize(WebSocketSession session, PasswordGate gate, String password) throws IOException {
+        switch (gate.check(password, client(session))) {
             case OK -> {
                 return true;
             }
-            case REQUIRED -> sendError(session, "AUTH_REQUIRED", "Cần mật khẩu để tạo phòng");
+            case REQUIRED -> sendError(session, "AUTH_REQUIRED", "Cần mật khẩu");
             case LOCKED -> sendError(session, "AUTH_LOCKED", "Sai quá nhiều lần, thử lại sau 5 phút");
             case WRONG -> {
                 int attempts = (int) session.getAttributes().merge(ATTR_ATTEMPTS, 1, (a, b) -> (int) a + (int) b);
@@ -231,10 +263,19 @@ public class SignalingHandler extends TextWebSocketHandler {
             sendError(session, "BAD_MESSAGE", "code/viewerId không hợp lệ");
             return;
         }
+        // Mật khẩu người xem: kiểm tra TRƯỚC khi chiếm slot. Không có mật khẩu thì ai có link cũng vào được.
+        if (!authorize(session, viewGate, msg.password())) {
+            return;
+        }
 
         switch (rooms.join(msg.code(), msg.viewerId(), session)) {
             case JoinResult.NotFound nf -> sendError(session, "ROOM_NOT_FOUND", "Phòng không tồn tại hoặc đã đóng");
-            case JoinResult.Full f -> sendError(session, "ROOM_FULL", "Phòng đã đủ người xem");
+            case JoinResult.Full f -> {
+                // Ghi lại để có bằng chứng khi nghi "ai đó chiếm slot" (IP đã che bớt).
+                log.warn("room {}: từ chối viewer {} (phòng đầy) từ {}", mask(msg.code()), mask(msg.viewerId()),
+                        maskIp(client(session)));
+                sendError(session, "ROOM_FULL", "Phòng đã đủ người xem");
+            }
             case JoinResult.Joined(Room room, WebSocketSession replaced) -> {
                 session.getAttributes().put(ATTR_ROLE, "viewer");
                 session.getAttributes().put(ATTR_ROOM, room.code());
@@ -245,8 +286,8 @@ public class SignalingHandler extends TextWebSocketHandler {
                     replaced.getAttributes().remove(ATTR_ROOM);
                     closeQuietly(replaced, REPLACED);
                 }
-                log.info("room {}: viewer joined{} (viewers={})", mask(room.code()),
-                        replaced != null ? " (replaced old tab)" : "", room.viewers().size());
+                log.info("room {}: viewer {} joined{} từ {} (viewers={})", mask(room.code()), mask(msg.viewerId()),
+                        replaced != null ? " (replaced old tab)" : "", maskIp(client(session)), room.viewers().size());
                 send(session, Map.of("type", "joined", "state", room.state().name(), "iceServers", ice.iceServers()));
                 // connected = viewer báo "video của tôi vẫn đang chạy" (chỉ WebSocket vừa nối lại) → sharer
                 // không cần tạo kết nối mới. Sharer đang mất kết nối (null) → sẽ nhận danh sách khi resume.
@@ -307,8 +348,46 @@ public class SignalingHandler extends TextWebSocketHandler {
         }
     }
 
+    /**
+     * Người share mời một người xem ra khỏi phòng (vd: lạ mặt chiếm slot). Đóng kết nối với mã 4004:
+     * client của người xem sẽ KHÔNG tự nối lại. Muốn chặn hẳn thì đặt mật khẩu người xem.
+     */
+    private void kickViewer(WebSocketSession session, Incoming msg) throws IOException {
+        if (!"sharer".equals(session.getAttributes().get(ATTR_ROLE))) {
+            sendError(session, "BAD_ROLE", "Chỉ người share được làm việc này");
+            return;
+        }
+        Optional<Room> room = roomOf(session);
+        WebSocketSession target = room.isEmpty() || msg.viewerId() == null ? null : room.get().viewers().get(msg.viewerId());
+        if (target == null) {
+            sendError(session, "NO_TARGET", "Người xem không còn trong phòng");
+            return;
+        }
+        log.info("room {}: sharer mời viewer {} ra ({})", mask(room.get().code()), mask(msg.viewerId()),
+                maskIp(client(target)));
+        closeQuietly(target, KICKED); // afterConnectionClosed sẽ gỡ khỏi phòng và báo viewer-left cho sharer
+    }
+
+    /**
+     * Quét định kỳ: kết nối nào quá IDLE_TIMEOUT không gửi gì (kể cả ping 25 s) là đã chết lặng
+     * (điện thoại tắt màn hình, đổi mạng, NAT quên kết nối…) nhưng TCP chưa báo đóng.
+     * Không dọn thì nó giữ slot người xem → người thật vào lại bị "phòng đầy".
+     */
+    private void closeIdleSessions() {
+        long now = System.nanoTime();
+        for (WebSocketSession raw : open.values()) {
+            Object last = raw.getAttributes().get(ATTR_LAST_SEEN);
+            if (last instanceof Long seen && now - seen > IDLE_TIMEOUT.toNanos()) {
+                log.info("đóng kết nối chết lặng ({}, {} s không có tin)", maskIp(client(raw)),
+                        Duration.ofNanos(now - seen).toSeconds());
+                closeQuietly(safe(raw), IDLE);
+            }
+        }
+    }
+
     @Override
     public void afterConnectionClosed(WebSocketSession raw, CloseStatus status) throws IOException {
+        open.remove(raw.getId());
         Object role = raw.getAttributes().get(ATTR_ROLE);
         String code = (String) raw.getAttributes().get(ATTR_ROOM);
         if (code == null) return;
@@ -398,5 +477,21 @@ public class SignalingHandler extends TextWebSocketHandler {
     /** Mã phòng là bí mật (ai có mã là vào xem được) → KHÔNG ghi nguyên văn ra log. */
     private static String mask(String code) {
         return code.substring(0, 4) + "…";
+    }
+
+    private static String client(WebSocketSession session) {
+        Object c = session.getAttributes().get(ATTR_CLIENT);
+        return c == null ? "unknown" : c.toString();
+    }
+
+    /** IP là dữ liệu cá nhân → log chỉ giữ nửa đầu, đủ để phân biệt "cùng một người hay người lạ". */
+    static String maskIp(String ip) {
+        if (ip == null) return "unknown";
+        if (ip.contains(".")) {
+            String[] p = ip.split("\\.");
+            return p.length == 4 ? p[0] + "." + p[1] + ".x.x" : "x";
+        }
+        String[] p = ip.split(":");
+        return p.length > 2 ? p[0] + ":" + p[1] + ":…" : "x";
     }
 }

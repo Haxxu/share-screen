@@ -13,7 +13,7 @@ App share màn hình **1440p 60fps** cho bạn bè xem bằng trình duyệt, ch
 - **Panel số liệu realtime** cho từng người xem: độ phân giải, fps, bitrate, RTT, mất gói, jitter, encoder, `qualityLimitationReason`.
 - **Một cú double-click** (`start.bat`) bật mọi thứ và mở link public qua Cloudflare Tunnel. **Đóng cửa sổ là tắt hết**.
 - **Tự hồi phục**: rớt mạng, server restart, F5 trang Share đều không bắt người xem tải lại trang.
-- **Bảo mật cơ bản**: mật khẩu cho người share (kiểm tra ở backend, chống đoán), mã phòng 128 bit, server chỉ nghe `127.0.0.1`, secret không nằm trong code.
+- **Bảo mật cơ bản**: một mật khẩu chung cho người share và người xem (kiểm tra ở backend, giới hạn số lần sai theo từng IP nên bot không khoá được bạn bè), nút **Mời ra** cho từng người xem, kết nối chết được dọn sau ~70 s, mã phòng 128 bit, server chỉ nghe `127.0.0.1`, secret không nằm trong code.
 
 ## Kiến trúc trong một câu
 
@@ -72,7 +72,7 @@ Mở `http://localhost:8080/share`. Chạy jar **từ thư mục gốc** để S
 
 | Thuộc tính | Mặc định | Ý nghĩa |
 |---|---|---|
-| `signaling.share-password` | (trống) | Mật khẩu tạo phòng. Trống = ai có link cũng tạo phòng được (script sẽ cảnh báo) |
+| `signaling.share-password` | (trống) | Mật khẩu **dùng chung**: người share cần để tạo phòng, người xem cần để vào xem. Trống = ai có link cũng vào được (script sẽ cảnh báo) |
 | `signaling.max-viewers` | `1` | Số người xem tối đa mỗi phòng (P2P: mỗi người xem tốn thêm upload + một lần encode) |
 | `signaling.room-grace` | `60s` | Giữ phòng bao lâu khi người share rớt kết nối |
 | `signaling.turn.key-id` / `api-token` | (trống) | Cloudflare Realtime TURN, chỉ cần khi người xem dùng 4G/5G bị NAT chặn. **Có tính phí** ($0.05/GB khi video thật sự đi qua relay) |

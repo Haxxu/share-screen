@@ -14,7 +14,7 @@ It is also a **system design learning project**: every decision has a reason, a 
 - **Real-time stats panel** per viewer: resolution, fps, bitrate, RTT, packet loss, jitter, encoder, `qualityLimitationReason`.
 - **One double-click** (`start.bat`) starts everything and opens a public link through Cloudflare Tunnel. **Closing the window shuts everything down.**
 - **Self-healing**: network drops, server restarts and reloading the Share page never force viewers to reload.
-- **Basic security**: password for the sharer (checked on the backend, brute-force limited), 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
+- **Basic security**: one shared password for sharer and viewers (checked on the backend, wrong tries limited per IP so a bot cannot lock your friend out), a **Kick** button per viewer, dead connections freed after ~70 s, 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
 
 ## Architecture in one sentence
 
@@ -73,7 +73,7 @@ Open `http://localhost:8080/share`. Run the jar **from the repository root** so 
 
 | Property | Default | Meaning |
 |---|---|---|
-| `signaling.share-password` | (empty) | Password to create a room. Empty = anyone with the link can create rooms (the script warns you) |
+| `signaling.share-password` | (empty) | **Shared** password: the sharer needs it to create a room, viewers need it to watch. Empty = anyone with the link gets in (the script warns you) |
 | `signaling.max-viewers` | `1` | Max viewers per room (with P2P every viewer costs extra upload and one more encode) |
 | `signaling.room-grace` | `60s` | How long a room is kept after the sharer disconnects |
 | `signaling.turn.key-id` / `api-token` | (empty) | Cloudflare Realtime TURN, only needed when viewers on 4G/5G are blocked by NAT. **Paid** ($0.05/GB, only when video is actually relayed) |
