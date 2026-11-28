@@ -34,7 +34,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 
 ## Giai đoạn 1: WebRTC giữa 2 tab, chưa có server
 - **Làm gì:** Angular 2 trang (chia sẻ / xem). Trang chia sẻ dùng `getDisplayMedia` (có **preview**), `RTCPeerConnection`, tạo offer. Copy dán SDP bằng tay. Chạy localhost.
-- **Spike:** share âm thanh hệ thống, kiểm tra echo giọng Discord và khả năng tách âm thanh theo window (DESIGN §1).
+- **Spike:** share âm thanh hệ thống, kiểm tra echo giọng Discord và khả năng tách âm thanh theo window (DESIGN §1). **Kết quả:** có echo khi share âm thanh hệ thống → thêm chỉ báo nguồn âm thanh + cảnh báo + nút tắt gửi âm thanh.
 - **Review gì:** xử lý ICE candidate; `stop()` track + `close()` connection khi dừng; gán `srcObject` đúng cách trong Angular.
 - **Học sâu:** offer/answer, SDP, ICE.
 - **Tự phá:** đóng tab chia sẻ; xem `chrome://webrtc-internals`.

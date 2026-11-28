@@ -39,6 +39,7 @@ Mỗi thứ đều hợp lý, nhưng làm **tất cả cùng lúc** chính là o
 - 💬 "Người xem tự điều chỉnh chất lượng" thực ra là **phía gửi** (WebRTC congestion control tự hạ bitrate). Người xem không chọn 1080p/1440p như YouTube, trừ khi có SFU + simulcast (Later).
 
 ⚠️ **Âm thanh theo từng window app**: Chrome trên Windows cho share **âm thanh hệ thống** khi share cả màn hình, nhưng tách âm thanh **riêng một app** thì không chắc được hỗ trợ. Rủi ro lớn hơn: âm thanh hệ thống sẽ bao gồm **giọng bạn của bạn phát ra từ Discord** → họ nghe lại giọng chính mình (echo). Mic của bạn thì không lọt vào (mic là input, không phải output), đúng như bạn muốn.
+✅ **Kết quả thật (sau GĐ6):** có echo khi share âm thanh hệ thống (bạn bè nghe lại giọng mình từ Discord). App không tách được tiếng Discord khỏi luồng đã trộn, nên trang Share giờ **hiện nguồn âm thanh** (tab hay toàn hệ thống, kiểm tra lại mỗi giây vì có thể đổi nguồn giữa chừng) kèm cảnh báo, và có **nút bật/tắt gửi âm thanh** (`track.enabled`, tác dụng ngay, không cần kết nối lại). Cách tránh ngoài app: share một tab, hoặc chọn Output Device của Discord khác thiết bị mặc định.
 → Cần một **spike** (thử nhanh) ở GĐ1 để kiểm chứng. Cách lách nếu cần: cho Discord phát ra một thiết bị âm thanh khác.
 
 **Out of scope (MVP):** recording · chat text · người xem chọn độ phân giải · share từ điện thoại · đăng nhập tài khoản · …(bạn thêm)

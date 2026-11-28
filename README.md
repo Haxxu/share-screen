@@ -86,6 +86,7 @@ Set them in `signaling/secrets.properties` or as environment variables (`SIGNALI
 - **Cloudflare Quick Tunnel** is meant for testing: a new link on every run and no uptime guarantee.
 - **One viewer** by default. Many viewers need an SFU (see [ROADMAP](docs/ROADMAP.md), stages 7–8), not built yet.
 - Viewers can see the sharer's **public IP address** (inherent to P2P). Only send the link to people you trust.
+- Sharing a **window or the entire screen** with audio sends all system audio, including **Discord voices** (your friend hears an echo). Share a **tab** instead, or switch audio off on the Share page.
 - The start script is Windows-only.
 
 ## Learning system design with this project

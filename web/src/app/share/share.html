@@ -156,10 +156,37 @@
         <li>{{ info }}</li>
       }
     </ul>
-    @if (!hasAudio()) {
-      <p class="muted">
-        Không có track audio. Muốn có âm thanh: share <b>cả màn hình</b> hoặc <b>một tab</b>, và tick "Chia sẻ âm thanh".
-      </p>
+    @switch (audioSource()) {
+      @case ('none') {
+        <p class="muted">
+          🔇 Không có âm thanh. Muốn có: share <b>một tab</b> (bật "Chia sẻ âm thanh của thẻ") hoặc <b>cả màn hình</b>
+          (bật "Chia sẻ âm thanh hệ thống").
+        </p>
+      }
+      @case ('tab') {
+        <p class="ok">🔊 Âm thanh: <b>chỉ tiếng của tab</b> đang share. Không dính tiếng Discord.</p>
+      }
+      @case ('system') {
+        <div class="warn-banner">
+          <p>
+            ⚠️ Âm thanh: <b>toàn hệ thống</b>. Có cả <b>giọng bạn bè phát ra từ Discord</b> → họ sẽ nghe lại giọng mình (vọng).
+          </p>
+          <p class="small">
+            Cách tránh: share <b>một tab</b> thay vì cửa sổ/màn hình · hoặc trong Discord chọn <b>Output Device</b> khác
+            thiết bị mặc định của Windows · hoặc tắt gửi âm thanh bên dưới.
+          </p>
+        </div>
+      }
+      @case ('unknown') {
+        <p class="muted">🔊 Có âm thanh (không xác định được nguồn).</p>
+      }
+    }
+    @if (hasAudio()) {
+      <div class="actions">
+        <button [class.danger]="!sendAudio()" (click)="toggleAudio()">
+          {{ sendAudio() ? '🔊 Đang gửi âm thanh · bấm để tắt' : '🔇 Đã tắt âm thanh · bấm để bật' }}
+        </button>
+      </div>
     }
   </section>
 }

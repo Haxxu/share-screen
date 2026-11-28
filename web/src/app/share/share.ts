@@ -47,6 +47,16 @@ const RES_KEY = 'shareResolution';
 const FPS_KEY = 'shareFps';
 const MODE_KEY = 'shareMode';
 const CODEC_KEY = 'shareCodec';
+/** Có gửi âm thanh cho người xem không (nhớ cho lần sau). */
+const AUDIO_KEY = 'shareAudio';
+
+/**
+ * Nguồn âm thanh đang gửi. Đoán từ LOẠI thứ đang share (displaySurface), vì Chrome không cho biết trực tiếp:
+ *  - browser (một tab)        → chỉ tiếng của tab đó
+ *  - monitor / window + audio → âm thanh TOÀN HỆ THỐNG: có cả giọng người khác phát ra từ Discord
+ *    → người xem nghe lại giọng mình (echo). Lỗi bạn bè gặp thật khi dùng.
+ */
+export type AudioSource = 'none' | 'tab' | 'system' | 'unknown';
 /** sessionStorage: chỉ nhớ trong TAB này, đóng tab là quên (khác localStorage nhớ mãi). */
 const PASSWORD_KEY = 'sharePassword';
 /** Phòng đang giữ (code + ownerToken), sessionStorage: F5 vẫn còn → lấy lại đúng phòng cũ (GĐ6). */
@@ -112,6 +122,17 @@ export class Share {
   private pendingPassword: string | null = null;
   protected readonly copied = signal(false);
   protected readonly hasAudio = computed(() => (this.stream()?.getAudioTracks().length ?? 0) > 0);
+  /** Loại thứ đang share: browser (tab) / window / monitor. Cập nhật mỗi giây vì có thể đổi giữa chừng. */
+  protected readonly surface = signal<string | undefined>(undefined);
+  protected readonly audioSource = computed<AudioSource>(() => {
+    if (!this.hasAudio()) return 'none';
+    const s = this.surface();
+    if (s === 'browser') return 'tab';
+    if (s === 'monitor' || s === 'window') return 'system';
+    return 'unknown';
+  });
+  /** Gửi âm thanh hay không. Tắt bằng track.enabled = false: người xem nhận im lặng ngay, KHÔNG cần kết nối lại. */
+  protected readonly sendAudio = signal(localStorage.getItem(AUDIO_KEY) !== 'off');
   /** Mở trang Share bằng localhost thì link mời cũng là localhost → bạn bè không mở được. */
   protected readonly isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
   protected readonly viewLink = computed(() => {
@@ -135,7 +156,10 @@ export class Share {
 
     // Vòng lặp getStats mỗi giây. PHẢI huỷ khi rời trang (mục "Review gì" GĐ4), nếu không
     // interval vẫn chạy mãi trên peer đã đóng → rò bộ nhớ và CPU.
-    const statsTimer = setInterval(() => void this.pollStats(), 1000);
+    const statsTimer = setInterval(() => {
+      this.refreshSurface();
+      void this.pollStats();
+    }, 1000);
     inject(DestroyRef).onDestroy(() => {
       clearInterval(statsTimer);
       this.stopSharing(false);
@@ -252,9 +276,34 @@ export class Share {
       if (video) video.contentHint = this.mode();
       this.stream.set(stream);
       this.trackInfo.set(stream.getTracks().map(describeTrack));
+      this.refreshSurface();
+      this.applyAudioEnabled();
     } catch (e) {
       if (e instanceof DOMException && e.name === 'NotAllowedError') return; // người dùng bấm Huỷ
       this.error.set(String(e));
+    }
+  }
+
+  protected toggleAudio(): void {
+    this.sendAudio.update((on) => !on);
+    localStorage.setItem(AUDIO_KEY, this.sendAudio() ? 'on' : 'off');
+    this.applyAudioEnabled();
+  }
+
+  private applyAudioEnabled(): void {
+    for (const track of this.stream()?.getAudioTracks() ?? []) track.enabled = this.sendAudio();
+  }
+
+  /**
+   * Đọc lại loại thứ đang share. Người share có thể bấm "Chia sẻ thẻ này" trên thanh của Chrome để đổi nguồn
+   * giữa chừng (surfaceSwitching), mà không có sự kiện nào báo → kiểm tra định kỳ.
+   */
+  private refreshSurface(): void {
+    const video = this.stream()?.getVideoTracks()[0];
+    const surface = video?.getSettings().displaySurface;
+    if (surface !== this.surface()) {
+      this.surface.set(surface);
+      if (this.stream()) this.trackInfo.set(this.stream()!.getTracks().map(describeTrack));
     }
   }
 
@@ -274,6 +323,7 @@ export class Share {
     stopStream(this.stream());
     this.stream.set(null);
     this.trackInfo.set([]);
+    this.surface.set(undefined);
     if (this.live() && notify) this.signaling.send({ type: 'stream-stopped' });
     this.live.set(false);
     this.viewers.update((list) => list.map((v) => ({ ...v, state: 'waiting' as const })));

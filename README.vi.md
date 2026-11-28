@@ -85,6 +85,7 @@ Mở `http://localhost:8080/share`. Chạy jar **từ thư mục gốc** để S
 - **Cloudflare Quick Tunnel** dành cho thử nghiệm: mỗi lần chạy là một link mới, không cam kết uptime.
 - Mặc định **1 người xem**. Nhiều người xem cần SFU (xem [ROADMAP](docs/vi/ROADMAP.md), GĐ 7–8), chưa làm.
 - Người xem thấy được **IP public** của người share (đặc điểm của P2P). Chỉ gửi link cho người bạn tin.
+- Share **cửa sổ hoặc cả màn hình** kèm âm thanh thì gửi toàn bộ âm thanh máy, có cả **giọng trong Discord** (bạn bè nghe vọng lại). Hãy share **một tab**, hoặc tắt âm thanh ngay trên trang Share.
 - Script khởi động chỉ dành cho Windows.
 
 ## Học system design qua project này

@@ -40,6 +40,7 @@ Scope per version (MVP / V2 / Later): see [DESIGN.md §0](DESIGN.md).
 - **Break it:** close the share tab; inspect `chrome://webrtc-internals`.
 - **Done when:** the viewer tab plays smoothly and you can explain why the copy/paste happens twice.
 - **Lesson:** "2K but blurry" → Chrome's default 2.5 Mbps cap; raising `maxBitrate` fixed it.
+- **Audio spike result:** confirmed echo when sharing system audio (friend hears their own Discord voice). Fixed in the UI: audio source indicator + warning + send-audio toggle; share a tab to avoid it.
 
 ## Stage 2: Signaling server with Spring Boot
 - **Build:** plain WebSocket (`WebSocketHandler`). Rooms with codes, relaying `offer` / `answer` / `ice-candidate` as JSON. Rooms in a `ConcurrentHashMap`. The Angular build is served by Spring Boot.

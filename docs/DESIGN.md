@@ -36,7 +36,7 @@ The first round of requirements quickly grew into a "mini Discord" (10 viewers, 
 
 Note: "the viewer automatically adjusts quality" is really done by the **sender**: WebRTC congestion control lowers the bitrate. Viewers cannot pick 1080p vs 1440p like on YouTube without an SFU and simulcast.
 
-**Audio caveat:** Chrome on Windows shares **system audio** only when sharing the entire screen or a tab, not a single window. System audio also contains your friend's voice coming out of Discord, so they may hear an echo of themselves. Your microphone is not captured (it is an input, not an output).
+**Audio and echo (confirmed in real use):** sharing a **tab** sends only that tab's audio. Sharing a **window or the entire screen** with audio sends **system audio**, which also contains your friend's voice coming out of Discord, so they hear themselves echoed ~0.5 s later. Your microphone is never captured (it is an input, not an output). The app cannot separate Discord from the mix (the browser hands over one mixed stream), so the Share page now **shows the audio source** (tab vs system, re-checked every second because the source can be switched mid-stream) with a warning, and has a **send-audio toggle** (`track.enabled`, takes effect instantly, no renegotiation). Fixes outside the app: share a tab, or set Discord's Output Device to something other than the Windows default device.
 
 ---
 
@@ -222,6 +222,7 @@ sequenceDiagram
 | Viewer's network drops for a few seconds | Video freezes | Overlay on the player, ICE restart, then full rejoin; no reload needed (verified) |
 | Share tab closed / PC sleeps / game crashes | Track ends | Sharer sends `stream-stopped`, viewers go back to WAITING |
 | Sharer reloads the Share page | Stream lost (needs a new screen pick) | Same room and link via `resume-room`; viewers wait |
+| Discord voices echo back to the viewer | Friend hears themselves ~0.5 s late | Audio source shown on the Share page + warning for system audio; one-click "stop sending audio" |
 | Viewer opens a second tab | Two sessions with the same `viewerId` | Newest wins; old tab closes its video |
 | Late answer/candidate from an old connection | Could corrupt the new connection | Ignored thanks to `gen` |
 | P2P blocked by NAT (4G/5G) | No picture | Clear error message; optional TURN |
