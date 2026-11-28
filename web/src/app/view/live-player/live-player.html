@@ -1,7 +1,8 @@
 <!-- Không có thuộc tính controls: dùng thanh điều khiển tự làm bên dưới -->
 <!-- Khi âm thanh đi qua Web Audio (cho phép > 100%), <video> luôn tắt tiếng để không phát 2 lần -->
 <video #video [appSrcObject]="stream()" autoplay playsinline [muted]="muted() || webAudio()"
-  (resize)="onVideoResize(video)" (pointerup)="onSurfaceTap($event)" (dblclick)="onDoubleClick()"></video>
+  (resize)="onVideoResize(video)" (pointerup)="onSurfaceTap($event)" (dblclick)="onDoubleClick()"
+  (enterpictureinpicture)="inPip.set(true)" (leavepictureinpicture)="inPip.set(false)"></video>
 
 <div class="top">
   <span class="live"><span class="dot"></span>LIVE</span>
@@ -24,6 +25,12 @@
   <span class="spacer"></span>
   <span class="hint">F: toàn màn hình · M: tiếng · ↑↓: âm lượng</span>
 
+  @if (pipSupported) {
+    <button class="icon-btn" (click)="togglePip()" [attr.aria-label]="inPip() ? 'Thoát cửa sổ nổi' : 'Cửa sổ nổi'"
+      title="Cửa sổ nổi: xem tiếp khi chuyển sang app khác">
+      {{ inPip() ? '⬛' : '🗔' }}
+    </button>
+  }
   <button class="icon-btn" (click)="toggleFullscreen()"
     [attr.aria-label]="isFullscreen() ? 'Thoát toàn màn hình' : 'Toàn màn hình'" title="Toàn màn hình (F)">
     {{ isFullscreen() ? '🗗' : '⛶' }}

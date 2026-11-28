@@ -117,10 +117,24 @@
 
 <section>
   <h2>Người xem ({{ viewers().length }})</h2>
+  @if (mobileHint()) {
+    <div class="warn-banner">
+      <p>
+        📱 Có người xem bằng <b>điện thoại</b>. Cấu hình hiện tại ({{ resolution().id }} · {{ fps() }} fps · {{ codec() }})
+        khá nặng để giải mã: máy nóng, Chrome có thể <b>tự đóng tab</b> của họ.
+      </p>
+      <div class="actions">
+        <button (click)="applyMobileFriendly()">Dùng cấu hình nhẹ: 1080p + H264</button>
+      </div>
+      <p class="small">Đổi codec làm video của người xem khựng khoảng 1 giây. Độ phân giải đổi ngay, không ngắt.</p>
+    </div>
+  }
   @for (v of viewers(); track v.id) {
     <div class="viewer">
       <div class="viewer-head">
-        <p class="mono">{{ v.id.slice(0, 8) }}… · <b>{{ v.state }}</b>@if (v.route) { · {{ v.route }} }</p>
+        <p class="mono">
+          @if (isMobile(v.id)) { 📱 }{{ v.id.slice(0, 8) }}… · <b>{{ v.state }}</b>@if (v.route) { · {{ v.route }} }
+        </p>
         <button class="danger small-btn" (click)="kickViewer(v.id)" title="Ngắt người xem này và không cho tự nối lại">
           Mời ra
         </button>

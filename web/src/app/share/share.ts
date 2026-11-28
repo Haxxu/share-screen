@@ -141,6 +141,18 @@ export class Share {
   });
   /** Gửi âm thanh hay không. Tắt bằng track.enabled = false: người xem nhận im lặng ngay, KHÔNG cần kết nối lại. */
   protected readonly sendAudio = signal(localStorage.getItem(AUDIO_KEY) !== 'off');
+  /** Người xem đang dùng điện thoại (do trang View báo lên). */
+  protected readonly mobileViewers = signal<ReadonlySet<string>>(new Set());
+  /**
+   * Gợi ý cấu hình nhẹ khi có người xem dùng điện thoại mà cấu hình đang nặng:
+   * 1440p hoặc codec không phải H264. Nhiều điện thoại KHÔNG có chip giải mã VP8/VP9/AV1 → giải mã bằng CPU,
+   * nóng máy, Android giết tab ("tab tự đóng" bạn bè gặp thật). H264 thì gần như máy nào cũng giải mã phần cứng.
+   */
+  protected readonly mobileHint = computed(
+    () =>
+      [...this.mobileViewers()].some((id) => this.present.has(id) || this.viewers().some((v) => v.id === id)) &&
+      (this.resolution().id === '1440p' || this.fps() > 60 || this.codec() !== 'H264'),
+  );
   /** Mở trang Share bằng localhost thì link mời cũng là localhost → bạn bè không mở được. */
   protected readonly isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
   protected readonly viewLink = computed(() => {
@@ -212,6 +224,12 @@ export class Share {
         break;
       case 'viewer-joined': {
         this.present.add(msg.viewerId);
+        this.mobileViewers.update((s) => {
+          const next = new Set(s);
+          if (msg.mobile) next.add(msg.viewerId);
+          else next.delete(msg.viewerId);
+          return next;
+        });
         const peer = this.peers.get(msg.viewerId);
         const healthy = peer?.pc.connectionState === 'connected';
         this.upsertViewer(msg.viewerId, healthy ? 'connected' : 'waiting');
@@ -573,6 +591,21 @@ export class Share {
     this.present.delete(viewerId);
     this.closePeer(viewerId);
     this.viewers.update((list) => list.filter((v) => v.id !== viewerId));
+  }
+
+  /**
+   * Một nút cho cấu hình hợp điện thoại: 1080p, tối đa 60 fps, H264.
+   * Đổi độ phân giải/fps không làm người xem bị ngắt; đổi codec thì khựng ~1 giây (phải kết nối lại).
+   */
+  protected async applyMobileFriendly(): Promise<void> {
+    const r1080 = RESOLUTIONS.find((r) => r.id === '1080p')!;
+    if (this.resolution().id === '1440p') await this.chooseResolution(r1080);
+    if (this.fps() > 60) await this.chooseFps(60);
+    if (this.codec() !== 'H264' && this.codecChoices.includes('H264')) await this.chooseCodec('H264');
+  }
+
+  protected isMobile(viewerId: string): boolean {
+    return this.mobileViewers().has(viewerId);
   }
 
   protected async copyLink(): Promise<void> {

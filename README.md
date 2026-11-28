@@ -14,7 +14,7 @@ It is also a **system design learning project**: every decision has a reason, a 
 - **Real-time stats panel** per viewer: resolution, fps, bitrate, RTT, packet loss, jitter, encoder, `qualityLimitationReason`.
 - **One double-click** (`start.bat`) starts everything and opens a public link through Cloudflare Tunnel. **Closing the window shuts everything down.**
 - **Self-healing**: network drops, server restarts and reloading the Share page never force viewers to reload.
-- **Basic security**: one shared password for sharer and viewers (checked on the backend, wrong tries limited per IP so a bot cannot lock your friend out), a **Kick** button per viewer, dead connections freed after ~70 s, 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
+- **Basic security**: one shared password for sharer and viewers (checked on the backend, wrong tries limited per IP so a bot cannot lock your friend out), a **Kick** button per viewer, dead connections freed after ~70 s, phone-friendly viewing (screen wake lock, Picture-in-Picture, one-click 1080p + H264 when a phone is watching), 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
 
 ## Architecture in one sentence
 

@@ -183,10 +183,10 @@ sequenceDiagram
 | `create-room` | S → B | `password`? | Sending twice returns the same room (idempotent) |
 | `resume-room` | S → B | `code`, `ownerToken`, `password`? | Reclaim a room after a disconnect; re-create with the same code if the server lost it |
 | `room-created` | B → S | `code`, `ownerToken`, `resumed`, `iceServers` | Code and token: 22 chars base64url, 128 bits each |
-| `join-room` | V → B | `code`, `viewerId`, `connected`, `password`? | `viewerId` lives in localStorage. Password = the shared `share-password`, checked before taking a slot |
+| `join-room` | V → B | `code`, `viewerId`, `connected`, `mobile`, `password`? | `viewerId` lives in localStorage. Password = the shared `share-password`, checked before taking a slot |
 | `kick-viewer` | S → B | `viewerId` | Sharer only. The viewer's connection is closed with 4004 |
 | `joined` | B → V | `state` (WAITING/LIVE), `iceServers` | |
-| `viewer-joined` | B → S | `viewerId`, `connected` | Also sent for every current viewer after `resume-room` |
+| `viewer-joined` | B → S | `viewerId`, `connected`, `mobile` | Also sent for every current viewer after `resume-room` |
 | `viewer-left` | B → S | `viewerId` | |
 | `offer` / `answer` / `ice-candidate` | S → B: `to`, `data` · V → B: `data` | Delivered as `from`, `data` | The server never reads `data`. `data.gen` = peer connection generation; `data.iceRestart` on restart offers. Viewers can only talk to the sharer |
 | `stream-started` / `stream-stopped` | S → B → V | – | Sharer only |
@@ -238,6 +238,7 @@ sequenceDiagram
 | Guessing a room code | Watching uninvited | 128-bit codes; room full → refused |
 | A stale or dead connection holds the viewer slot | Your friend gets "room full" | Idle connections closed after 70 s; sharer can **Kick**; rejections logged |
 | A stranger with the link joins | Watching uninvited | Shared password for viewers; Kick button |
+| Phone viewer's tab gets killed by Android (1440p VP8 decoded on CPU, screen off, switching to the Discord app) | "The tab closed itself", must reopen the link | Screen wake lock while watching; Picture-in-Picture button; viewer reports `mobile` and the Share page offers one-click 1080p + H264 (hardware decoding on almost every phone) |
 | Guessing the password | Using your server and TURN, or watching | Backend check, constant-time compare, 3 tries per connection, 10/min lock **per IP** |
 | Window closed with X / script killed | Tunnel could stay open to the internet | Windows Job Object kills Spring Boot and cloudflared |
 | Browser caches an old `index.html` | Users see an old UI | `index.html` is `no-cache`; hashed assets are immutable |

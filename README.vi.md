@@ -13,7 +13,7 @@ App share màn hình **1440p 60fps** cho bạn bè xem bằng trình duyệt, ch
 - **Panel số liệu realtime** cho từng người xem: độ phân giải, fps, bitrate, RTT, mất gói, jitter, encoder, `qualityLimitationReason`.
 - **Một cú double-click** (`start.bat`) bật mọi thứ và mở link public qua Cloudflare Tunnel. **Đóng cửa sổ là tắt hết**.
 - **Tự hồi phục**: rớt mạng, server restart, F5 trang Share đều không bắt người xem tải lại trang.
-- **Bảo mật cơ bản**: một mật khẩu chung cho người share và người xem (kiểm tra ở backend, giới hạn số lần sai theo từng IP nên bot không khoá được bạn bè), nút **Mời ra** cho từng người xem, kết nối chết được dọn sau ~70 s, mã phòng 128 bit, server chỉ nghe `127.0.0.1`, secret không nằm trong code.
+- **Bảo mật cơ bản**: một mật khẩu chung cho người share và người xem (kiểm tra ở backend, giới hạn số lần sai theo từng IP nên bot không khoá được bạn bè), nút **Mời ra** cho từng người xem, kết nối chết được dọn sau ~70 s, xem tốt trên điện thoại (giữ màn hình sáng, Picture-in-Picture, một chạm chuyển 1080p + H264 khi có người xem bằng điện thoại), mã phòng 128 bit, server chỉ nghe `127.0.0.1`, secret không nằm trong code.
 
 ## Kiến trúc trong một câu
 

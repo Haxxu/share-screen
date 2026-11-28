@@ -133,6 +133,8 @@ export class View implements OnInit {
       code,
       viewerId: getViewerId(),
       connected: this.peer?.pc.connectionState === 'connected',
+      // Đang xem trên điện thoại → người share sẽ thấy gợi ý chọn cấu hình nhẹ (1080p + H264)
+      mobile: matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent),
       ...(password ? { password } : {}),
     });
   }

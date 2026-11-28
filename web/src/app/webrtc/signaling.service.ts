@@ -5,7 +5,7 @@ import { Observable, Subject } from 'rxjs';
 export type ServerMessage =
   | { type: 'room-created'; code: string; ownerToken: string; resumed: boolean; iceServers: RTCIceServer[] }
   | { type: 'joined'; state: 'WAITING' | 'LIVE'; iceServers: RTCIceServer[] }
-  | { type: 'viewer-joined'; viewerId: string; connected?: boolean }
+  | { type: 'viewer-joined'; viewerId: string; connected?: boolean; mobile?: boolean }
   | { type: 'viewer-left'; viewerId: string }
   | { type: 'offer' | 'answer'; from: string; data: SignalDescription }
   | { type: 'ice-candidate'; from: string; data: SignalCandidate }

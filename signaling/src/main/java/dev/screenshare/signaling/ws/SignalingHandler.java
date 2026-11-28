@@ -98,7 +98,7 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     /** Tin client gửi lên. Field nào không dùng thì null. */
     record Incoming(String type, String code, String viewerId, String to, String password, String ownerToken,
-            Boolean connected, JsonNode data) {}
+            Boolean connected, Boolean mobile, JsonNode data) {}
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
@@ -293,8 +293,11 @@ public class SignalingHandler extends TextWebSocketHandler {
                 // không cần tạo kết nối mới. Sharer đang mất kết nối (null) → sẽ nhận danh sách khi resume.
                 WebSocketSession sharer = room.sharer();
                 if (sharer != null) {
+                    // mobile: viewer đang dùng điện thoại → trang Share gợi ý cấu hình nhẹ (giải mã 1440p VP8 trên
+                    // điện thoại rất nặng, Android dễ giết tab).
                     send(sharer, Map.of("type", "viewer-joined", "viewerId", msg.viewerId(),
-                            "connected", Boolean.TRUE.equals(msg.connected())));
+                            "connected", Boolean.TRUE.equals(msg.connected()),
+                            "mobile", Boolean.TRUE.equals(msg.mobile())));
                 }
             }
         }

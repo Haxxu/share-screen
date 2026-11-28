@@ -348,6 +348,8 @@ sequenceDiagram
 
 **Mật khẩu người xem + Mời ra (sau GĐ6):** một mật khẩu chung (`share-password`) cho cả tạo phòng lẫn vào xem; `join-room` có thêm `password`, kiểm tra TRƯỚC khi chiếm slot. Sai 10 lần/phút **cùng một IP** (lấy từ header `CF-Connecting-IP` của Cloudflare) thì khoá IP đó 5 phút; IP khác không bị ảnh hưởng, nên bot đoán mò không khoá được bạn bè. Tin mới `kick-viewer` {`viewerId`} (chỉ sharer). Server quét mỗi 20 s, đóng kết nối im lặng quá 70 s, để kết nối chết của điện thoại không giữ slot. Các lần bị `ROOM_FULL` được ghi log với IP đã che bớt.
 
+**Người xem dùng điện thoại (sau GĐ6):** bạn bè gặp thật "tab tự đóng" khi xem trên Android: giải mã 1440p VP8 bằng CPU, màn hình tắt, chuyển sang app Discord → Android giết tab. Sửa: giữ màn hình sáng (Wake Lock) khi đang xem; nút Picture-in-Picture; `join-room` gửi thêm `mobile`, trang Share gắn nhãn 📱 và có nút một chạm "1080p + H264" (H264 giải mã phần cứng trên gần như mọi điện thoại).
+
 **Mật khẩu Share (GĐ5):** `create-room` có thêm field `password` khi server bật `signaling.share-password`. Lỗi: `AUTH_REQUIRED`, `AUTH_FAILED`, `AUTH_LOCKED`. Viewer không cần mật khẩu.
 
 **Tự hồi phục (GĐ6):**

@@ -85,10 +85,55 @@ export class LivePlayer {
       if (this.audioCtx) this.connectSource(stream);
     });
     this.poke();
+
+    // Giữ màn hình sáng khi đang xem. Màn hình tắt → Chrome Android đẩy tab xuống nền, tab nặng (giải mã video)
+    // dễ bị hệ điều hành giết → người xem thấy "tab tự đóng". Wake lock bị trình duyệt tự nhả khi tab bị ẩn,
+    // nên phải xin lại mỗi lần tab hiện lại.
+    void this.requestWakeLock();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void this.requestWakeLock();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.hideTimer);
       void this.audioCtx?.close();
+      document.removeEventListener('visibilitychange', onVisible);
+      void this.wakeLock?.release();
+      this.wakeLock = null;
     });
+  }
+
+  private wakeLock: WakeLockSentinel | null = null;
+  /** Nút PiP chỉ hiện nếu trình duyệt hỗ trợ (Chrome máy tính và Android có). */
+  protected readonly pipSupported = 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled;
+  protected readonly inPip = signal(false);
+
+  private async requestWakeLock(): Promise<void> {
+    if (!('wakeLock' in navigator) || this.wakeLock) return;
+    try {
+      this.wakeLock = await navigator.wakeLock.request('screen');
+      this.wakeLock.addEventListener('release', () => (this.wakeLock = null));
+    } catch {
+      // Không hỗ trợ / pin yếu / chưa HTTPS → bỏ qua, chỉ là cải thiện thêm
+    }
+  }
+
+  /**
+   * Picture-in-Picture: video thu thành cửa sổ nổi, vẫn chạy khi người xem chuyển sang app khác (vd: Discord).
+   * Cần thao tác người dùng (bấm nút) mới bật được.
+   */
+  protected async togglePip(): Promise<void> {
+    this.poke();
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await this.video().nativeElement.requestPictureInPicture();
+      }
+    } catch (e) {
+      console.warn('Không bật được Picture-in-Picture', e);
+    }
   }
 
   /**
@@ -160,6 +205,7 @@ export class LivePlayer {
   protected toggleMute(): void {
     if (this.muted() && this.volume() === 0) this.setVolume(0.5);
     if (this.muted()) this.ensureAudioGraph(); // đang bật tiếng = có thao tác người dùng → tạo được AudioContext
+    void this.requestWakeLock(); // xin lại trong thao tác người dùng: vài trình duyệt từ chối nếu chưa có tương tác
     this.muted.update((m) => !m);
     this.poke();
   }
