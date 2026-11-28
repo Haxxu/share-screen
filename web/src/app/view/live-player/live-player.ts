@@ -5,10 +5,10 @@ const VOLUME_KEY = 'playerVolume';
 const HIDE_AFTER_MS = 3000;
 const DOUBLE_TAP_MS = 300;
 /**
- * Tối đa 200%: tiếng share thường nhỏ hơn tiếng Discord đang call cùng lúc.
+ * Tối đa 400%: tiếng share thường nhỏ hơn tiếng Discord đang call cùng lúc.
  * <video>.volume chỉ tới 1.0 → phần trên 100% phải khuếch đại bằng Web Audio (GainNode).
  */
-export const MAX_VOLUME = 2;
+export const MAX_VOLUME = 4;
 
 function loadVolume(): number {
   const v = Number(localStorage.getItem(VOLUME_KEY));
@@ -103,15 +103,27 @@ export class LivePlayer {
     try {
       this.audioCtx = new AudioContext();
       this.gain = this.audioCtx.createGain();
-      // Limiter sau gain: khuếch đại > 100% có thể đẩy tín hiệu vượt 1.0 → loa bị "rè" (clipping, đã đo được
-      // đỉnh 2.0 ở mức 200%). Compressor ngưỡng -3 dB, tỉ lệ 20:1 ép các đỉnh xuống, tiếng nhỏ vẫn được to lên.
+      // Khuếch đại tới 400% mà vẫn RÕ. Tín hiệu số tối đa là 1.0: nhân 4 lần âm thanh vốn đã to thì sẽ vượt
+      // → loa "rè" (clipping, đã đo được đỉnh 2.0 ở mức 200%). Vì vậy xử lý 2 tầng, giống "chuẩn hoá âm lượng":
+      //  1. Compressor nhẹ (4:1, knee mềm): kéo phần nhỏ lên nhiều, phần to lên ít → to hơn mà không méo.
+      //  2. Limiter (20:1, ngưỡng -1 dB, phản ứng rất nhanh): chỉ chặn những đỉnh còn sót, chốt chặn cuối cùng.
+      // Chỉ 1 limiter mạnh thì ở 400% nó phải ép liên tục → tiếng "bơm" phập phồng, nghe không rõ.
+      const compressor = this.audioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -24;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.01;
+      compressor.release.value = 0.25;
+
       const limiter = this.audioCtx.createDynamicsCompressor();
-      limiter.threshold.value = -3;
+      limiter.threshold.value = -1;
       limiter.knee.value = 0;
       limiter.ratio.value = 20;
-      limiter.attack.value = 0.003;
-      limiter.release.value = 0.1;
-      this.gain.connect(limiter);
+      limiter.attack.value = 0.001;
+      limiter.release.value = 0.05;
+
+      this.gain.connect(compressor);
+      compressor.connect(limiter);
       limiter.connect(this.audioCtx.destination);
       this.limiter = limiter;
       this.connectSource(this.stream());
