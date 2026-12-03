@@ -3,6 +3,7 @@
     1. Build lại nếu code đã đổi (Angular + Spring Boot)
     2. Chạy Spring Boot (phục vụ cả UI lẫn signaling) chỉ trên 127.0.0.1:8080
     3. Mở Cloudflare Quick Tunnel → link https://….trycloudflare.com
+       (chờ tới khi tên miền mới có trong DNS của Cloudflare rồi mới mở Chrome, tránh lỗi DNS_PROBE_FINISHED_NXDOMAIN)
     4. Mở Chrome vào trang Share
 
   Ctrl+C hoặc ĐÓNG cửa sổ → tắt hết. Dùng Windows Job Object: hệ điều hành tự giết mọi process
@@ -82,6 +83,48 @@ function Start-Child($file, [string[]]$arguments, $logName) {
         -RedirectStandardOutput $out -RedirectStandardError $err
     [KillOnCloseJob]::Add($p.Handle)
     return $p
+}
+
+# ------------------------------------------------------------------ chờ DNS của tên miền tunnel
+# Vì sao không "ngủ 10 giây rồi mở Chrome": tên miền trycloudflare.com mới tạo cần vài giây tới vài chục giây
+# mới có trong DNS. Hỏi sớm bằng DNS của Windows hay 1.1.1.1/8.8.8.8 thì các resolver đó nhớ luôn kết quả
+# "không tồn tại" (negative cache) và Chrome báo DNS_PROBE_FINISHED_NXDOMAIN thêm nhiều phút.
+# Cách làm: hỏi THẲNG máy chủ DNS gốc (authoritative) của Cloudflare. Máy chủ gốc không có cache nên hỏi bao nhiêu lần
+# cũng không làm hỏng gì, và nó cho biết bản ghi đã tồn tại thật chưa.
+$script:DeadDns = @()
+
+function Get-AuthoritativeDnsServers {
+    # Tên miền cha trycloudflare.com luôn tồn tại, nên hỏi 1.1.1.1 về nó an toàn (không có gì để cache sai).
+    try {
+        $names = @(Resolve-DnsName -Name 'trycloudflare.com' -Type NS -Server 1.1.1.1 -DnsOnly -ErrorAction Stop |
+            Where-Object { $_.Type -eq 'NS' } | Select-Object -ExpandProperty NameHost)
+        $ips = @(foreach ($n in $names) {
+            Resolve-DnsName -Name $n -Type A -Server 1.1.1.1 -DnsOnly -ErrorAction Stop |
+                Where-Object { $_.Type -eq 'A' } | Select-Object -First 1 -ExpandProperty IPAddress
+        })
+        return $ips
+    } catch {
+        return @()
+    }
+}
+
+# true khi mọi máy chủ gốc CÓ TRẢ LỜI đều đã có bản ghi A, và ít nhất một máy chủ trả lời.
+# Mã lỗi gốc của Windows (không phụ thuộc ngôn ngữ hệ điều hành): 9003 = tên chưa tồn tại, 1460 = hết thời gian chờ.
+# Máy chủ hết thời gian chờ bị bỏ qua ở các lần sau để mỗi lần kiểm tra không bị chậm.
+function Test-DnsPublished($hostName, [string[]]$servers) {
+    $answered = 0
+    foreach ($server in $servers) {
+        if ($script:DeadDns -contains $server) { continue }
+        try {
+            $r = Resolve-DnsName -Name $hostName -Type A -Server $server -DnsOnly -NoHostsFile -ErrorAction Stop
+            if (-not ($r | Where-Object { $_.Type -eq 'A' })) { return $false }
+            $answered++
+        } catch {
+            if ($_.Exception.NativeErrorCode -eq 9003) { return $false }
+            $script:DeadDns += $server
+        }
+    }
+    return ($answered -gt 0)
 }
 
 # ------------------------------------------------------------------ kiểm tra môi trường
@@ -178,22 +221,39 @@ try {
         }
         if ($publicUrl -eq $LocalUrl) { Fail "Could not get the tunnel link. See $cfLog" }
 
-        # Chờ tunnel nối xong với Cloudflare, rồi chờ thêm cho DNS của tên miền mới chạy.
-        # KHÔNG thử mở link sớm: Windows cache cả kết quả "không tìm thấy tên miền" (negative cache)
-        # → thử sớm 1 lần là Chrome cũng báo lỗi thêm vài phút.
+        # Chờ tunnel nối xong với Cloudflare.
         for ($i = 0; $i -lt 30 -and -not $tunnel.HasExited; $i++) {
             if (Select-String -Path $cfLog -Pattern 'Registered tunnel connection' -Quiet -ErrorAction SilentlyContinue) { break }
             Start-Sleep 1
         }
-        Write-Step 'Waiting for the new domain to become reachable (~10 s)'
-        Start-Sleep -Seconds 10
+
+        # Chờ tên miền mới xuất hiện trong DNS (giải thích ở phần "chờ DNS" phía trên).
+        Write-Step 'Waiting for the new domain to appear in Cloudflare DNS'
+        $domain = ([Uri]$publicUrl).Host
+        $authDns = @(Get-AuthoritativeDnsServers)
+        $published = $false
+        for ($i = 0; $authDns.Count -gt 0 -and $i -lt 45 -and -not $tunnel.HasExited; $i++) {
+            if (Test-DnsPublished $domain $authDns) { $published = $true; break }
+            if (@($authDns | Where-Object { $script:DeadDns -notcontains $_ }).Count -eq 0) { break }  # mọi máy chủ gốc đều không trả lời: bỏ, dùng cách chờ dự phòng
+            Start-Sleep 1
+        }
+        if ($published) {
+            # Máy chủ gốc đã có bản ghi. Cho các resolver khác (DNS nhà mạng, Secure DNS của Chrome...) thêm vài giây để thấy.
+            Write-Step 'Domain is published, giving other DNS resolvers a few seconds'
+            Start-Sleep -Seconds 8
+        } else {
+            Write-Warn 'Could not confirm the domain in Cloudflare DNS. Waiting 30 s as a fallback.'
+            Start-Sleep -Seconds 30
+        }
     }
 
     Write-Host ''
     Write-Host '  ============================================================' -ForegroundColor Green
     Write-Host "   Share page:  $publicUrl/share" -ForegroundColor Green
     Write-Host '   Click "Copy link" on the page and send it to your friends.' -ForegroundColor Green
-    Write-Host '   Chrome says "site can''t be reached"? Wait a few seconds, then press F5.' -ForegroundColor Green
+    Write-Host '   Chrome says "site can''t be reached" (DNS_PROBE_FINISHED_NXDOMAIN)?' -ForegroundColor Green
+    Write-Host '     Open chrome://net-internals/#dns, click "Clear host cache", then reload.' -ForegroundColor Green
+    Write-Host '     Still failing? Open the link in another browser, or turn off Chrome "Use secure DNS".' -ForegroundColor Green
     Write-Host '   Ctrl+C or close this window = STOP EVERYTHING (the link dies at once).' -ForegroundColor Green
     Write-Host '  ============================================================' -ForegroundColor Green
     Write-Host "   Log: $Logs"
