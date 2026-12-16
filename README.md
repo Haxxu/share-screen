@@ -63,11 +63,11 @@ cd signaling; .\mvnw.cmd -DskipTests clean package; cd ..
 java -jar signaling\target\signaling-0.0.1-SNAPSHOT.jar
 ```
 
-Open `http://localhost:8080/share`. Run the jar **from the repository root** so Spring Boot can find `signaling/secrets.properties`.
+Open `http://localhost:47080/share`. Run the jar **from the repository root** so Spring Boot can find `signaling/secrets.properties`.
 
-- **UI work with hot reload:** run the jar as above, then `cd web; npm start` and open `http://localhost:4200/share` (`/ws` is proxied to 8080).
+- **UI work with hot reload:** run the jar as above, then `cd web; npm start` and open `http://localhost:4200/share` (`/ws` is proxied to 47080).
 - **Backend tests:** `cd signaling; .\mvnw.cmd test`
-- **Expose it manually:** `cloudflared tunnel --url http://127.0.0.1:8080`, then open the Share page **through the tunnel link** (if you open it on localhost, the invite link will be localhost too).
+- **Expose it manually:** `cloudflared tunnel --url http://127.0.0.1:47080`, then open the Share page **through the tunnel link** (if you open it on localhost, the invite link will be localhost too).
 
 ## Configuration
 

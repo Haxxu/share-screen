@@ -93,7 +93,7 @@ flowchart LR
     subgraph HOME["🏠 Sharer's PC (Windows)"]
         direction TB
         S["Chrome: Share page (Angular)<br/>getDisplayMedia · preview<br/>RTCPeerConnection per viewer · stats panel"]
-        B["Spring Boot 127.0.0.1:8080<br/>• serves Angular (static)<br/>• WebSocket /ws (signaling)<br/>• RoomRegistry (in-memory)<br/>• TURN credentials · password"]
+        B["Spring Boot 127.0.0.1:47080<br/>• serves Angular (static)<br/>• WebSocket /ws (signaling)<br/>• RoomRegistry (in-memory)<br/>• TURN credentials · password"]
         T["cloudflared<br/>(Cloudflare Tunnel)"]
         T -- "HTTP / WS" --> B
     end

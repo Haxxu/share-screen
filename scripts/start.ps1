@@ -1,7 +1,7 @@
 ﻿<#
   Bật toàn bộ app share màn hình bằng MỘT lệnh (GĐ5):
     1. Build lại nếu code đã đổi (Angular + Spring Boot)
-    2. Chạy Spring Boot (phục vụ cả UI lẫn signaling) chỉ trên 127.0.0.1:8080
+    2. Chạy Spring Boot (phục vụ cả UI lẫn signaling) chỉ trên 127.0.0.1:47080
     3. Mở Cloudflare Quick Tunnel → link https://….trycloudflare.com
        (chờ tới khi tên miền mới có trong DNS của Cloudflare rồi mới mở Chrome, tránh lỗi DNS_PROBE_FINISHED_NXDOMAIN)
     4. Mở Chrome vào trang Share
@@ -14,7 +14,7 @@
     -NoTunnel   không mở Cloudflare (chỉ chạy trên máy này, để test)
     -NoBrowser  không tự mở trình duyệt
     -PublicUrl  địa chỉ công khai https://… khi tunnel do chỗ khác lo (named tunnel chạy như Windows service).
-                Chỉ dùng cùng -NoTunnel; banner và Chrome sẽ dùng địa chỉ này thay vì http://127.0.0.1:8080.
+                Chỉ dùng cùng -NoTunnel; banner và Chrome sẽ dùng địa chỉ này thay vì http://127.0.0.1:47080.
                 Ví dụ: start.bat -NoTunnel -PublicUrl https://share.example.com
 #>
 param(
@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Jar = Join-Path $Root 'signaling\target\signaling-0.0.1-SNAPSHOT.jar'
 $Logs = Join-Path $Root 'logs'
-$Port = 8080
+$Port = 47080   # khớp server.port trong application.properties; named tunnel trỏ vào port này
 $LocalUrl = "http://127.0.0.1:$Port"
 
 function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
@@ -258,7 +258,7 @@ $tunnel = $null
 try {
     Write-Step "Starting Spring Boot ($LocalUrl)"
     # -Djdk.net.unixdomain.tmpdir: tránh lỗi "Unable to establish loopback connection" trên một số máy Windows
-    $server = Start-Child $Java @("-Djdk.net.unixdomain.tmpdir=$env:TEMP", '-jar', "`"$Jar`"") 'server'
+    $server = Start-Child $Java @("-Djdk.net.unixdomain.tmpdir=$env:TEMP", '-jar', "`"$Jar`"", "--server.port=$Port") 'server'
 
     $ready = $false
     for ($i = 0; $i -lt 60 -and -not $server.HasExited; $i++) {

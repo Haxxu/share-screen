@@ -250,7 +250,7 @@ flowchart LR
     subgraph HOME["🏠 Máy của tôi (Windows)"]
         direction TB
         S["Chrome: trang Share (Angular)<br/>getDisplayMedia · preview<br/>RTCPeerConnection · getStats panel"]
-        B["Spring Boot :8080<br/>• phục vụ file Angular (static)<br/>• WebSocket /ws (signaling)<br/>• RoomRegistry (in-memory)"]
+        B["Spring Boot :47080<br/>• phục vụ file Angular (static)<br/>• WebSocket /ws (signaling)<br/>• RoomRegistry (in-memory)"]
         T["cloudflared<br/>(Cloudflare Tunnel)"]
         S -- "WS localhost<br/>(control plane)" --> B
         T -- "HTTP / WS" --> B

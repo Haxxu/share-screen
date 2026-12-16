@@ -62,11 +62,11 @@ cd signaling; .\mvnw.cmd -DskipTests clean package; cd ..
 java -jar signaling\target\signaling-0.0.1-SNAPSHOT.jar
 ```
 
-Mở `http://localhost:8080/share`. Chạy jar **từ thư mục gốc** để Spring Boot đọc được `signaling/secrets.properties`.
+Mở `http://localhost:47080/share`. Chạy jar **từ thư mục gốc** để Spring Boot đọc được `signaling/secrets.properties`.
 
-- **Sửa giao diện có hot reload:** chạy jar như trên, rồi `cd web; npm start` và mở `http://localhost:4200/share` (`/ws` được proxy sang 8080).
+- **Sửa giao diện có hot reload:** chạy jar như trên, rồi `cd web; npm start` và mở `http://localhost:4200/share` (`/ws` được proxy sang 47080).
 - **Test backend:** `cd signaling; .\mvnw.cmd test`
-- **Mở ra internet bằng tay:** `cloudflared tunnel --url http://127.0.0.1:8080`, rồi mở trang Share **bằng link tunnel** (mở bằng localhost thì link mời cũng là localhost).
+- **Mở ra internet bằng tay:** `cloudflared tunnel --url http://127.0.0.1:47080`, rồi mở trang Share **bằng link tunnel** (mở bằng localhost thì link mời cũng là localhost).
 
 ## Cấu hình
 
