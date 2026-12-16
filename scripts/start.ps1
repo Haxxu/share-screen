@@ -108,23 +108,70 @@ function Get-AuthoritativeDnsServers {
     }
 }
 
-# true khi mọi máy chủ gốc CÓ TRẢ LỜI đều đã có bản ghi A, và ít nhất một máy chủ trả lời.
+# Trả về một trong ba trạng thái (so sánh với bản ghi A của tên miền tunnel trên MỌI máy chủ gốc còn trả lời):
+#   'published' = ít nhất một máy chủ trả lời, và mọi máy chủ trả lời đều đã có bản ghi
+#   'missing'   = có máy chủ gốc trả lời rõ ràng "chưa có bản ghi" (NXDOMAIN)
+#   'unknown'   = không máy chủ nào trả lời được (mạng chặn truy vấn DNS...): không biết, đừng kết luận gì
 # Mã lỗi gốc của Windows (không phụ thuộc ngôn ngữ hệ điều hành): 9003 = tên chưa tồn tại, 1460 = hết thời gian chờ.
 # Máy chủ hết thời gian chờ bị bỏ qua ở các lần sau để mỗi lần kiểm tra không bị chậm.
-function Test-DnsPublished($hostName, [string[]]$servers) {
+function Get-DnsPublishState($hostName, [string[]]$servers) {
     $answered = 0
     foreach ($server in $servers) {
         if ($script:DeadDns -contains $server) { continue }
         try {
             $r = Resolve-DnsName -Name $hostName -Type A -Server $server -DnsOnly -NoHostsFile -ErrorAction Stop
-            if (-not ($r | Where-Object { $_.Type -eq 'A' })) { return $false }
+            if (-not ($r | Where-Object { $_.Type -eq 'A' })) { return 'missing' }
             $answered++
         } catch {
-            if ($_.Exception.NativeErrorCode -eq 9003) { return $false }
+            if ($_.Exception.NativeErrorCode -eq 9003) { return 'missing' }
             $script:DeadDns += $server
         }
     }
-    return ($answered -gt 0)
+    if ($answered -gt 0) { return 'published' }
+    return 'unknown'
+}
+
+# Xin MỘT Quick Tunnel mới, chờ nó nối xong với Cloudflare, rồi chờ tên miền của nó có trong DNS (tối đa $dnsWaitSeconds giây).
+# Trả về @{ Process; Url; State; Log }, State là 'published' | 'missing' | 'unknown' (xem Get-DnsPublishState).
+# Url là $null nếu không lấy được link.
+function Start-QuickTunnel([int]$dnsWaitSeconds) {
+    $proc = Start-Child 'cloudflared' @('tunnel', '--no-autoupdate', '--url', $LocalUrl) 'cloudflared'
+    $script:tunnel = $proc   # để khối finally ở dưới luôn tắt đúng tunnel hiện tại
+    $cfLog = Join-Path $Logs 'cloudflared.err.log'
+
+    $url = $null
+    for ($i = 0; $i -lt 40 -and -not $proc.HasExited; $i++) {
+        $m = Select-String -Path $cfLog -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($m) { $url = $m.Matches[0].Value; break }
+        Start-Sleep 1
+    }
+    if (-not $url) { return @{ Process = $proc; Url = $null; State = 'unknown'; Log = $cfLog } }
+
+    # Chờ tunnel nối xong với Cloudflare.
+    for ($i = 0; $i -lt 30 -and -not $proc.HasExited; $i++) {
+        if (Select-String -Path $cfLog -Pattern 'Registered tunnel connection' -Quiet -ErrorAction SilentlyContinue) { break }
+        Start-Sleep 1
+    }
+
+    # Chờ tên miền mới xuất hiện trong DNS (giải thích ở phần "chờ DNS" phía trên). Đo thật cho thấy Cloudflare có lúc
+    # trễ hơn 6 phút mới tạo bản ghi cho link mới (rồi vẫn tạo). Bỏ tunnel rồi xin cái mới chỉ làm đồng hồ chờ bắt đầu lại,
+    # nên KHÔNG thử lại: kiên nhẫn chờ chính tunnel này, và báo tiến độ để người dùng biết script không bị treo.
+    Write-Step "Waiting for $(([Uri]$url).Host) to appear in Cloudflare DNS (usually seconds, sometimes several minutes)"
+    $domain = ([Uri]$url).Host
+    $authDns = @(Get-AuthoritativeDnsServers)
+    $state = 'unknown'
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $nextNote = 30
+    while ($authDns.Count -gt 0 -and $sw.Elapsed.TotalSeconds -lt $dnsWaitSeconds -and -not $proc.HasExited) {
+        $state = Get-DnsPublishState $domain $authDns
+        if ($state -ne 'missing') { break }   # published: xong. unknown: không kiểm tra được, đừng chờ vô ích
+        if ($sw.Elapsed.TotalSeconds -ge $nextNote) {
+            Write-Host ("  ... {0} s: Cloudflare has not published the link yet (this can take several minutes). Ctrl+C to give up." -f [int]$sw.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+            $nextNote += 30
+        }
+        Start-Sleep -Seconds 2
+    }
+    return @{ Process = $proc; Url = $url; State = $state; Log = $cfLog }
 }
 
 # ------------------------------------------------------------------ kiểm tra môi trường
@@ -210,40 +257,27 @@ try {
     if (-not $ready) { Fail "Spring Boot did not start. See $Logs\server.out.log" }
 
     $publicUrl = $LocalUrl
+    $tunnelState = $null
     if (-not $NoTunnel) {
         Write-Step 'Opening Cloudflare Tunnel'
-        $tunnel = Start-Child 'cloudflared' @('tunnel', '--no-autoupdate', '--url', $LocalUrl) 'cloudflared'
-        $cfLog = Join-Path $Logs 'cloudflared.err.log'
-        for ($i = 0; $i -lt 40 -and -not $tunnel.HasExited; $i++) {
-            $m = Select-String -Path $cfLog -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($m) { $publicUrl = $m.Matches[0].Value; break }
-            Start-Sleep 1
-        }
-        if ($publicUrl -eq $LocalUrl) { Fail "Could not get the tunnel link. See $cfLog" }
-
-        # Chờ tunnel nối xong với Cloudflare.
-        for ($i = 0; $i -lt 30 -and -not $tunnel.HasExited; $i++) {
-            if (Select-String -Path $cfLog -Pattern 'Registered tunnel connection' -Quiet -ErrorAction SilentlyContinue) { break }
-            Start-Sleep 1
-        }
-
-        # Chờ tên miền mới xuất hiện trong DNS (giải thích ở phần "chờ DNS" phía trên).
-        Write-Step 'Waiting for the new domain to appear in Cloudflare DNS'
-        $domain = ([Uri]$publicUrl).Host
-        $authDns = @(Get-AuthoritativeDnsServers)
-        $published = $false
-        for ($i = 0; $authDns.Count -gt 0 -and $i -lt 45 -and -not $tunnel.HasExited; $i++) {
-            if (Test-DnsPublished $domain $authDns) { $published = $true; break }
-            if (@($authDns | Where-Object { $script:DeadDns -notcontains $_ }).Count -eq 0) { break }  # mọi máy chủ gốc đều không trả lời: bỏ, dùng cách chờ dự phòng
-            Start-Sleep 1
-        }
-        if ($published) {
-            # Máy chủ gốc đã có bản ghi. Cho các resolver khác (DNS nhà mạng, Secure DNS của Chrome...) thêm vài giây để thấy.
-            Write-Step 'Domain is published, giving other DNS resolvers a few seconds'
-            Start-Sleep -Seconds 8
-        } else {
-            Write-Warn 'Could not confirm the domain in Cloudflare DNS. Waiting 30 s as a fallback.'
-            Start-Sleep -Seconds 30
+        $result = Start-QuickTunnel 900
+        if (-not $result.Url) { Fail "Could not get the tunnel link. See $($result.Log)" }
+        $publicUrl = $result.Url
+        $tunnelState = $result.State
+        switch ($tunnelState) {
+            'published' {
+                # Máy chủ gốc đã có bản ghi. Cho các resolver khác (DNS nhà mạng, Secure DNS của Chrome...) thêm vài giây để thấy.
+                Write-Step 'Domain is published, giving other DNS resolvers a few seconds'
+                Start-Sleep -Seconds 8
+            }
+            'missing' {
+                Write-Warn 'Cloudflare still has not published this link after 15 minutes (a problem on their side).'
+                Write-Warn 'It may start working any moment: try F5 later. Otherwise press Ctrl+C and run this again.'
+            }
+            default {
+                Write-Warn 'Could not check the domain in Cloudflare DNS (DNS queries may be blocked). Waiting 30 s as a fallback.'
+                Start-Sleep -Seconds 30
+            }
         }
     }
 
@@ -259,7 +293,7 @@ try {
     Write-Host "   Log: $Logs"
     Write-Host ''
 
-    if (-not $NoBrowser) { Start-Process "$publicUrl/share" }
+    if (-not $NoBrowser -and $tunnelState -ne 'missing') { Start-Process "$publicUrl/share" }
 
     # Canh chừng: một trong hai chết thì tắt luôn cái còn lại (không để tunnel mở khi server đã chết)
     while ($true) {
