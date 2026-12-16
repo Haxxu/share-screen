@@ -47,7 +47,7 @@ Full diagrams, protocol, decisions and trade-offs: [docs/DESIGN.md](docs/DESIGN.
 
 For audio, share the **entire screen** (or a tab) and turn on "Share system audio".
 
-`start.bat` / `scripts\start.ps1` options: `-Build` (rebuild even if nothing changed) · `-NoTunnel` (local only) · `-NoBrowser` (do not open Chrome). Logs go to `logs/`.
+`start.bat` / `scripts\start.ps1` options: `-Build` (rebuild even if nothing changed) · `-NoTunnel` (local only) · `-NoBrowser` (do not open Chrome) · `-PublicUrl https://share.example.com` (only with `-NoTunnel`: the tunnel runs elsewhere, e.g. a Cloudflare named tunnel service; the banner and Chrome use this address). Logs go to `logs/`.
 
 ## Manual run / development
 

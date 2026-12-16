@@ -13,11 +13,15 @@
     -Build      build lại dù code không đổi
     -NoTunnel   không mở Cloudflare (chỉ chạy trên máy này, để test)
     -NoBrowser  không tự mở trình duyệt
+    -PublicUrl  địa chỉ công khai https://… khi tunnel do chỗ khác lo (named tunnel chạy như Windows service).
+                Chỉ dùng cùng -NoTunnel; banner và Chrome sẽ dùng địa chỉ này thay vì http://127.0.0.1:8080.
+                Ví dụ: start.bat -NoTunnel -PublicUrl https://share.example.com
 #>
 param(
     [switch]$Build,
     [switch]$NoTunnel,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [string]$PublicUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -198,6 +202,12 @@ if (-not $JavaHome) { Fail 'JDK 21+ not found. Install JDK 21 or set JAVA_HOME.'
 $env:JAVA_HOME = $JavaHome
 $Java = "$JavaHome\bin\java.exe"
 
+if ($PublicUrl) {
+    if (-not $NoTunnel) { Fail '-PublicUrl only works together with -NoTunnel (the tunnel is run elsewhere, e.g. a Cloudflare named tunnel service).' }
+    $PublicUrl = $PublicUrl.Trim().TrimEnd('/')
+    if ($PublicUrl -notmatch '^https://[A-Za-z0-9.-]+(:\d+)?$') { Fail "-PublicUrl must look like https://share.example.com (https, host only, no path). Got: $PublicUrl" }
+}
+
 if (-not $NoTunnel -and -not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
     Fail 'cloudflared not found. Install it: scoop install cloudflared'
 }
@@ -256,7 +266,7 @@ try {
     }
     if (-not $ready) { Fail "Spring Boot did not start. See $Logs\server.out.log" }
 
-    $publicUrl = $LocalUrl
+    $publicUrl = if ($PublicUrl) { $PublicUrl } else { $LocalUrl }
     $tunnelState = $null
     if (-not $NoTunnel) {
         Write-Step 'Opening Cloudflare Tunnel'

@@ -46,7 +46,7 @@ Sơ đồ đầy đủ, protocol, các quyết định và trade-off: [docs/DESI
 
 Muốn có âm thanh: share **cả màn hình** (hoặc một tab) và bật "Chia sẻ âm thanh hệ thống".
 
-Tham số của `start.bat` / `scripts\start.ps1`: `-Build` (build lại dù không đổi) · `-NoTunnel` (chỉ chạy trên máy) · `-NoBrowser` (không mở Chrome). Log nằm ở `logs/`.
+Tham số của `start.bat` / `scripts\start.ps1`: `-Build` (build lại dù không đổi) · `-NoTunnel` (chỉ chạy trên máy) · `-NoBrowser` (không mở Chrome) · `-PublicUrl https://share.example.com` (chỉ dùng cùng `-NoTunnel`: tunnel chạy chỗ khác, ví dụ named tunnel của Cloudflare chạy như service; banner và Chrome dùng địa chỉ này). Log nằm ở `logs/`.
 
 ## Chạy thủ công / phát triển
 
