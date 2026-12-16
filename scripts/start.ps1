@@ -145,7 +145,7 @@ function Start-QuickTunnel([int]$dnsWaitSeconds) {
         if ($m) { $url = $m.Matches[0].Value; break }
         Start-Sleep 1
     }
-    if (-not $url) { return @{ Process = $proc; Url = $null; State = 'unknown'; Log = $cfLog } }
+    if (-not $url) { return @{ Process = $proc; Url = $null; State = 'unknown'; Log = $cfLog; RateLimited = [bool](Select-String -Path $cfLog -Pattern "status 429" -Quiet -ErrorAction SilentlyContinue) } }
 
     # Chờ tunnel nối xong với Cloudflare.
     for ($i = 0; $i -lt 30 -and -not $proc.HasExited; $i++) {
@@ -261,7 +261,13 @@ try {
     if (-not $NoTunnel) {
         Write-Step 'Opening Cloudflare Tunnel'
         $result = Start-QuickTunnel 900
-        if (-not $result.Url) { Fail "Could not get the tunnel link. See $($result.Log)" }
+        if (-not $result.Url) {
+            if ($result.RateLimited) {
+                Write-Warn "Cloudflare is rate limiting new quick tunnels from this IP (HTTP 429): too many tunnel requests in a short time."
+                Write-Warn "Wait 15-30 minutes, then run start.bat once. Retrying repeatedly keeps the limit active."
+                Write-Warn "Meanwhile `"start.bat -NoTunnel`" runs the app locally only."
+            }
+            Fail "Could not get the tunnel link. See $($result.Log)" }
         $publicUrl = $result.Url
         $tunnelState = $result.State
         switch ($tunnelState) {
