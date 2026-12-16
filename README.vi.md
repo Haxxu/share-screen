@@ -46,7 +46,9 @@ Sơ đồ đầy đủ, protocol, các quyết định và trade-off: [docs/DESI
 
 Muốn có âm thanh: share **cả màn hình** (hoặc một tab) và bật "Chia sẻ âm thanh hệ thống".
 
-Tham số của `start.bat` / `scripts\start.ps1`: `-Build` (build lại dù không đổi) · `-NoTunnel` (chỉ chạy trên máy) · `-NoBrowser` (không mở Chrome) · `-PublicUrl https://share.example.com` (chỉ dùng cùng `-NoTunnel`: tunnel chạy chỗ khác, ví dụ named tunnel của Cloudflare chạy như service; banner và Chrome dùng địa chỉ này). Log nằm ở `logs/`.
+Tham số của `start.bat` / `scripts\start.ps1`: `-Build` (build lại dù không đổi) · `-NoTunnel` (chỉ chạy trên máy) · `-NoBrowser` (không mở Chrome) · `-PublicUrl https://share.example.com` (chỉ dùng cùng `-NoTunnel`: tunnel chạy chỗ khác, ví dụ named tunnel của Cloudflare chạy như service; banner và Chrome dùng địa chỉ này) · `-QuickTunnel` (bỏ qua `signaling.public-url`, mở Quick Tunnel). Log nằm ở `logs/`.
+
+**Địa chỉ cố định (named tunnel):** đặt `signaling.public-url=https://share.<tên-miền-của-bạn>` trong `signaling/secrets.properties` (bị gitignore nên tên miền không vào repo) và thêm cùng địa chỉ vào `signaling.allowed-origins`, nếu không WebSocket bị 403. Khi đó chỉ cần bấm đúp `start.bat`: không mở Quick Tunnel, banner và Chrome dùng địa chỉ đó. Truyền `-NoTunnel`, `-PublicUrl` hoặc `-QuickTunnel` thì ghi đè.
 
 ## Chạy thủ công / phát triển
 

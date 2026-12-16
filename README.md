@@ -47,7 +47,9 @@ Full diagrams, protocol, decisions and trade-offs: [docs/DESIGN.md](docs/DESIGN.
 
 For audio, share the **entire screen** (or a tab) and turn on "Share system audio".
 
-`start.bat` / `scripts\start.ps1` options: `-Build` (rebuild even if nothing changed) · `-NoTunnel` (local only) · `-NoBrowser` (do not open Chrome) · `-PublicUrl https://share.example.com` (only with `-NoTunnel`: the tunnel runs elsewhere, e.g. a Cloudflare named tunnel service; the banner and Chrome use this address). Logs go to `logs/`.
+`start.bat` / `scripts\start.ps1` options: `-Build` (rebuild even if nothing changed) · `-NoTunnel` (local only) · `-NoBrowser` (do not open Chrome) · `-PublicUrl https://share.example.com` (only with `-NoTunnel`: the tunnel runs elsewhere, e.g. a Cloudflare named tunnel service; the banner and Chrome use this address) · `-QuickTunnel` (ignore `signaling.public-url` and open a Quick Tunnel). Logs go to `logs/`.
+
+**Fixed address (named tunnel):** put `signaling.public-url=https://share.<your-domain>` in `signaling/secrets.properties` (git-ignored, so your domain never reaches the repo) and add the same address to `signaling.allowed-origins`, otherwise the WebSocket gets 403. Then a plain double-click on `start.bat` is enough: no Quick Tunnel is opened, and the banner and Chrome use that address. Passing `-NoTunnel`, `-PublicUrl` or `-QuickTunnel` overrides it.
 
 ## Manual run / development
 

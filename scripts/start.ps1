@@ -16,11 +16,18 @@
     -PublicUrl  địa chỉ công khai https://… khi tunnel do chỗ khác lo (named tunnel chạy như Windows service).
                 Chỉ dùng cùng -NoTunnel; banner và Chrome sẽ dùng địa chỉ này thay vì http://127.0.0.1:47080.
                 Ví dụ: start.bat -NoTunnel -PublicUrl https://share.example.com
+    -QuickTunnel  bỏ qua signaling.public-url trong secrets.properties, mở Quick Tunnel (trycloudflare.com) như trước
+
+  Bấm đúp start.bat KHÔNG tham số: nếu signaling\secrets.properties có dòng
+    signaling.public-url=https://share.example.com
+  thì script tự hiểu là "-NoTunnel -PublicUrl <địa chỉ đó>" (tên miền thật nằm trong file gitignore, không vào repo).
+  Truyền -NoTunnel (test local), -PublicUrl hoặc -QuickTunnel thì dòng đó không được dùng.
 #>
 param(
     [switch]$Build,
     [switch]$NoTunnel,
     [switch]$NoBrowser,
+    [switch]$QuickTunnel,
     [string]$PublicUrl
 )
 
@@ -201,6 +208,19 @@ if (-not (Test-Jdk21 $JavaHome)) {
 if (-not $JavaHome) { Fail 'JDK 21+ not found. Install JDK 21 or set JAVA_HOME.' }
 $env:JAVA_HOME = $JavaHome
 $Java = "$JavaHome\bin\java.exe"
+
+# Địa chỉ cố định đặt sẵn trong secrets.properties: chỉ dùng khi người chạy không chọn gì khác.
+if (-not $PublicUrl -and -not $NoTunnel -and -not $QuickTunnel) {
+    $secretsFile = Join-Path $Root 'signaling\secrets.properties'
+    if (Test-Path $secretsFile) {
+        $m = Select-String -Path $secretsFile -Pattern '^\s*signaling\.public-url\s*=\s*(\S+)' | Select-Object -First 1
+        if ($m) {
+            $PublicUrl = $m.Matches[0].Groups[1].Value
+            $NoTunnel = $true
+            Write-Step "Using signaling.public-url from secrets.properties (named tunnel, no Quick Tunnel)"
+        }
+    }
+}
 
 if ($PublicUrl) {
     if (-not $NoTunnel) { Fail '-PublicUrl only works together with -NoTunnel (the tunnel is run elsewhere, e.g. a Cloudflare named tunnel service).' }
