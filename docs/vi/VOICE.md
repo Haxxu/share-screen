@@ -133,7 +133,7 @@ Mỗi cặp nói chuyện trực tiếp (mũi tên đậm). Server kiểm tra b�
 
 ### Phía server: package `voice`
 
-- Config: `voice.servers[0].id=home`, `.name=…`, `.channels=general:General,game:Game` (định dạng chính xác chốt ở V1a).
+- Config: `voice.servers[0].id=home`, `.name=…`, `voice.servers[0].channels[0].id=general`, `.channels[0].name=General` (tên có dấu viết dạng `\uXXXX`, vì file `.properties` được đọc theo ISO-8859-1). Id kênh **duy nhất trên mọi server** (`[a-z0-9_-]{1,32}`, kiểm tra lúc khởi động), nên `voice-join` chỉ cần id kênh.
 - `VoiceChannel`: `id`, `name`, `members: Map<username, Member>`. `Member` = `session`, `muted`, `deafened`, `joinedAt`, `connected` (false trong thời gian chờ).
 - Interface `VoiceRegistry` + `InMemoryVoiceRegistry`, cùng pattern với `RoomRegistry` (D3). Channel lấy từ config, nên **restart xong là có lại** mà không ai phải tạo lại. Mỗi username chỉ ở một voice channel (vào kênh khác thì tự rời kênh cũ).
 - `SignalingHandler` chuyển các type `voice-*` sang `VoiceHandler`; offer/answer/candidate giữa thành viên dùng cùng luật relay (server không đọc `data`, chỉ kiểm tra người gửi và người nhận ở cùng channel).

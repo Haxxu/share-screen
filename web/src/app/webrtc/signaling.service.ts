@@ -20,8 +20,9 @@ export type ServerMessage =
  * Answer/candidate mang gen cũ (của kết nối đã bỏ) sẽ bị bên nhận bỏ qua, không áp nhầm vào kết nối mới.
  * Server không đọc data, chỉ chuyển tiếp nguyên vẹn nên thêm field ở đây không cần sửa server.
  */
-export type SignalDescription = RTCSessionDescriptionInit & { gen: number; iceRestart?: boolean };
-export type SignalCandidate = RTCIceCandidateInit & { gen: number };
+/** pc = tên kết nối (voice: 'voice'; Go Live sau này dùng giá trị khác). Room cũ không gửi field này. */
+export type SignalDescription = RTCSessionDescriptionInit & { gen: number; iceRestart?: boolean; pc?: string };
+export type SignalCandidate = RTCIceCandidateInit & { gen: number; pc?: string };
 
 export type SocketState = 'connecting' | 'open' | 'reconnecting' | 'gave-up' | 'closed';
 

@@ -2,8 +2,9 @@ import { Component, inject, input, output } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
 import { Avatar } from '../avatar/avatar';
 import { VoiceServerInfo } from '../voice-protocol';
+import { VoiceService } from '../voice.service';
 
-/** Cột giữa: tên server, nhóm kênh đàm thoại (kèm người trong kênh), và UserPanel ở đáy (ng-content). */
+/** Cột giữa: tên server, nhóm kênh đàm thoại (kèm người trong kênh), và panel ở đáy (ng-content). */
 @Component({
   selector: 'app-channel-sidebar',
   imports: [Avatar],
@@ -12,12 +13,12 @@ import { VoiceServerInfo } from '../voice-protocol';
     <div class="list">
       <div class="group">{{ i.t('voice.channels') }}</div>
       @for (c of server()?.channels ?? []; track c.id) {
-        <button class="chan" [class.on]="c.id === channelId()" (click)="select.emit(c.id)">
+        <button class="chan" [class.on]="c.id === voice.channelId()" (click)="pick(c.id)">
           <span class="ico">🔊</span> {{ c.name }}
         </button>
         @for (m of c.members; track m.username) {
           <div class="member" [class.dim]="!m.connected">
-            <app-avatar [username]="m.username" [size]="24" [muted]="m.muted" [deafened]="m.deafened" />
+            <app-avatar [username]="m.username" [size]="24" [muted]="m.muted" [deafened]="m.deafened" [speaking]="c.id === voice.channelId() && voice.speaking().has(m.username)" />
             <span>{{ m.username }}</span>
           </div>
         }
@@ -39,7 +40,11 @@ import { VoiceServerInfo } from '../voice-protocol';
 })
 export class ChannelSidebar {
   protected readonly i = inject(I18n);
+  protected readonly voice = inject(VoiceService);
   readonly server = input<VoiceServerInfo>();
-  readonly channelId = input<string | null>(null);
   readonly select = output<string>();
+
+  protected pick(id: string): void {
+    if (id !== this.voice.channelId()) this.select.emit(id); // bấm lại kênh đang ở: không làm gì
+  }
 }

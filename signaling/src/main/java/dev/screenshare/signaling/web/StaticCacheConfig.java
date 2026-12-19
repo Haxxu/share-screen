@@ -23,7 +23,11 @@ public class StaticCacheConfig implements WebMvcConfigurer {
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/index.html")
                 .addResourceLocations("classpath:/static/")
-                .setCacheControl(CacheControl.noCache());
+                .setCacheControl(CacheControl.noCache())
+                // Bug thứ hai (voice V1b): no-cache = "hỏi lại server", và server trả lời bằng Last-Modified. Mọi bản
+                // build đều có cùng ngày 1980 (reproducible build) → server luôn trả 304 Not Modified → trình duyệt
+                // giữ index.html CŨ mãi, trỏ tới main-*.js cũ. Tắt Last-Modified: lần nào cũng trả file (≈1 KB).
+                .setUseLastModified(false);
         registry.addResourceHandler("/*.js", "/*.css")
                 .addResourceLocations("classpath:/static/")
                 .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());

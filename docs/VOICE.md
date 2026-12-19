@@ -133,7 +133,7 @@ Every pair talks directly (thick arrows). The server checks who you are, knows w
 
 ### Server side: `voice` package
 
-- Config: `voice.servers[0].id=home`, `.name=…`, `.channels=general:General,game:Game` (exact format decided in V1a).
+- Config: `voice.servers[0].id=home`, `.name=…`, `voice.servers[0].channels[0].id=general`, `.channels[0].name=General` (non-ASCII names written as `\uXXXX` escapes, because `.properties` files are read as ISO-8859-1). Channel ids are **unique across all servers** (`[a-z0-9_-]{1,32}`, checked at startup), so `voice-join` only needs the channel id.
 - `VoiceChannel`: `id`, `name`, `members: Map<username, Member>`. `Member` = `session`, `muted`, `deafened`, `joinedAt`, `connected` (false during the grace period).
 - `VoiceRegistry` interface + `InMemoryVoiceRegistry`, same pattern as `RoomRegistry` (D3). Channels come from config, so they **exist again after a restart** without anyone re-creating them. One voice membership per username across all channels (joining another channel moves you).
 - `SignalingHandler` dispatches `voice-*` types to a `VoiceHandler`; offers/answers/candidates between members use the same relay rules (the server never reads `data`, only checks that sender and target are in the same channel).

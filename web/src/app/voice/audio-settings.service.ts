@@ -7,10 +7,35 @@ export interface AudioSettings {
   aec: boolean;
   ns: boolean;
   agc: boolean;
+  /** Chế độ nhập (VD15): false = Voice Activity (như Discord), true = Push to Talk. */
+  pushToTalk: boolean;
+  /** Voice Activity: true = tự xác định ngưỡng theo mức ồn nền, false = dùng sensitivityDb. */
+  autoSensitivity: boolean;
+  /** Ngưỡng thủ công (dBFS, -60..0): mic chỉ phát khi to hơn mức này. */
+  sensitivityDb: number;
+  /** KeyboardEvent.code (không phụ thuộc bố cục bàn phím), mặc định phím ` (Backquote). */
+  pttKey: string;
+  /** Giữ mic mở thêm bấy nhiêu ms sau khi nhả phím (0..2000). */
+  pttReleaseMs: number;
 }
 
 const KEY = 'voice.audio.v1';
-const DEFAULTS: AudioSettings = { inputDeviceId: '', outputDeviceId: '', aec: true, ns: true, agc: true };
+const VOLUMES_KEY = 'voice.volumes.v1';
+const DEFAULTS: AudioSettings = {
+  inputDeviceId: '',
+  outputDeviceId: '',
+  aec: true,
+  ns: true,
+  agc: true,
+  pushToTalk: false,
+  autoSensitivity: true,
+  sensitivityDb: -45,
+  pttKey: 'Backquote',
+  pttReleaseMs: 20,
+};
+
+const num = (v: unknown, min: number, max: number, d: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d;
 
 function load(): AudioSettings {
   try {
@@ -22,9 +47,25 @@ function load(): AudioSettings {
       aec: typeof raw.aec === 'boolean' ? raw.aec : DEFAULTS.aec,
       ns: typeof raw.ns === 'boolean' ? raw.ns : DEFAULTS.ns,
       agc: typeof raw.agc === 'boolean' ? raw.agc : DEFAULTS.agc,
+      pushToTalk: typeof raw.pushToTalk === 'boolean' ? raw.pushToTalk : DEFAULTS.pushToTalk,
+      autoSensitivity: typeof raw.autoSensitivity === 'boolean' ? raw.autoSensitivity : DEFAULTS.autoSensitivity,
+      sensitivityDb: num(raw.sensitivityDb, -60, 0, DEFAULTS.sensitivityDb),
+      pttKey: typeof raw.pttKey === 'string' && raw.pttKey ? raw.pttKey : DEFAULTS.pttKey,
+      pttReleaseMs: num(raw.pttReleaseMs, 0, 2000, DEFAULTS.pttReleaseMs),
     };
   } catch {
     return { ...DEFAULTS };
+  }
+}
+
+function loadVolumes(): Record<string, number> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VOLUMES_KEY) ?? '{}') as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw)) out[k] = num(v, 0, 4, 1);
+    return out;
+  } catch {
+    return {};
   }
 }
 
@@ -32,24 +73,46 @@ function load(): AudioSettings {
 @Injectable({ providedIn: 'root' })
 export class AudioSettingsService {
   readonly settings = signal<AudioSettings>(load());
+  /** Âm lượng riêng cho từng người (0..4, 1 = 100 %), khoá theo username. Mặc định 1 thì không lưu. */
+  readonly volumes = signal<Record<string, number>>(loadVolumes());
+  /**
+   * Đang bắt phím PTT trong Settings: bộ lắng nghe PTT phải bỏ qua, nếu không phím vừa bấm để gán
+   * cũng làm mic mở.
+   */
+  readonly recordingKey = signal(false);
 
   constructor() {
     effect(() => localStorage.setItem(KEY, JSON.stringify(this.settings())));
+    effect(() => localStorage.setItem(VOLUMES_KEY, JSON.stringify(this.volumes())));
   }
 
   update(patch: Partial<AudioSettings>): void {
     this.settings.update((s) => ({ ...s, ...patch }));
   }
 
-  /** Constraint getUserMedia theo cài đặt hiện tại (dùng cho mic test, V1b dùng cho mic thật). */
-  micConstraints(): MediaTrackConstraints {
+  volumeOf(username: string): number {
+    return this.volumes()[username] ?? 1;
+  }
+
+  setVolume(username: string, v: number): void {
+    const value = num(v, 0, 4, 1);
+    this.volumes.update((m) => {
+      const next = { ...m };
+      if (value === 1) delete next[username];
+      else next[username] = value;
+      return next;
+    });
+  }
+
+  /** Constraint getUserMedia theo cài đặt hiện tại. `withDevice=false` khi thiết bị đã lưu không còn cắm. */
+  micConstraints(withDevice = true): MediaTrackConstraints {
     const s = this.settings();
     return {
       echoCancellation: s.aec,
       noiseSuppression: s.ns,
       autoGainControl: s.agc,
       channelCount: 1,
-      ...(s.inputDeviceId ? { deviceId: { exact: s.inputDeviceId } } : {}),
+      ...(withDevice && s.inputDeviceId ? { deviceId: { exact: s.inputDeviceId } } : {}),
     };
   }
 }

@@ -1,0 +1,414 @@
+package dev.screenshare.signaling;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Voice V1b–V3 qua WebSocket thật. Mỗi test dùng KÊNH RIÊNG (t1…t9) vì cả class dùng chung một server/sổ.
+ * Grace 1 s và tối đa 3 người/kênh để test nhanh.
+ */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        "spring.config.import=optional:file:./does-not-exist.properties",
+        "signaling.allowed-origins=http://localhost:*",
+        "voice.session-secret=integration-test-secret-integration-test",
+        "voice.max-members=3",
+        "voice.member-grace=1s",
+        "voice.users.alice=${it.hash}", "voice.users.bob=${it.hash}", "voice.users.carol=${it.hash}",
+        "voice.users.dave=${it.hash}",
+        "voice.servers[0].id=home", "voice.servers[0].name=home",
+        "voice.servers[0].channels[0].id=general", "voice.servers[0].channels[0].name=General",
+        "voice.servers[0].channels[1].id=game", "voice.servers[0].channels[1].name=Game",
+        "voice.servers[0].channels[2].id=t1", "voice.servers[0].channels[2].name=T1",
+        "voice.servers[0].channels[3].id=t2", "voice.servers[0].channels[3].name=T2",
+        "voice.servers[0].channels[4].id=t3", "voice.servers[0].channels[4].name=T3",
+        "voice.servers[0].channels[5].id=t4", "voice.servers[0].channels[5].name=T4",
+        "voice.servers[0].channels[6].id=t5", "voice.servers[0].channels[6].name=T5",
+        "voice.servers[0].channels[7].id=t6", "voice.servers[0].channels[7].name=T6",
+        "voice.servers[0].channels[8].id=t7", "voice.servers[0].channels[8].name=T7",
+        "voice.servers[0].channels[9].id=t8", "voice.servers[0].channels[9].name=T8"})
+class VoiceChannelIntegrationTest {
+
+    private static final String PASSWORD = "integration-pass-2";
+    private static final String ORIGIN = "http://localhost:3000";
+
+    @DynamicPropertySource
+    static void hash(DynamicPropertyRegistry registry) {
+        registry.add("it.hash", () -> new BCryptPasswordEncoder().encode(PASSWORD));
+    }
+
+    @Value("${local.server.port}")
+    int port;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final ObjectMapper json = new ObjectMapper();
+
+    /** Một client WebSocket: gom mọi tin nhận được vào hàng đợi theo đúng thứ tự đến. */
+    private final class Client {
+        final BlockingQueue<JsonNode> inbox = new LinkedBlockingQueue<>();
+        final java.util.concurrent.CompletableFuture<Integer> closeCode = new java.util.concurrent.CompletableFuture<>();
+        final WebSocket ws;
+
+        Client(String user) throws Exception {
+            var builder = http.newWebSocketBuilder().header("Origin", ORIGIN);
+            if (user != null) builder.header("Cookie", login(user));
+            ws = builder.buildAsync(URI.create("ws://127.0.0.1:" + port + "/ws"), new WebSocket.Listener() {
+                private final StringBuilder buf = new StringBuilder();
+
+                @Override
+                public CompletionStage<?> onText(WebSocket w, CharSequence data, boolean last) {
+                    buf.append(data);
+                    if (last) {
+                        inbox.add(json.readTree(buf.toString()));
+                        buf.setLength(0);
+                    }
+                    w.request(1);
+                    return null;
+                }
+
+                @Override
+                public CompletionStage<?> onClose(WebSocket w, int code, String reason) {
+                    closeCode.complete(code);
+                    return null;
+                }
+            }).get(5, TimeUnit.SECONDS);
+        }
+
+        void send(String text) {
+            ws.sendText(text, true).join();
+        }
+
+        void join(String channel) {
+            send("{\"type\":\"voice-join\",\"channel\":\"" + channel + "\"}");
+        }
+
+        /** Nối lại WebSocket mà peer vẫn chạy (client gửi connected:true). */
+        void rejoin(String channel) {
+            send("{\"type\":\"voice-join\",\"channel\":\"" + channel + "\",\"connected\":true}");
+        }
+
+        /** Tin kế tiếp, đúng thứ tự đến. */
+        JsonNode next() throws Exception {
+            JsonNode m = inbox.poll(5, TimeUnit.SECONDS);
+            assertThat(m).as("expected a message within 5 s").isNotNull();
+            return m;
+        }
+
+        /** Bỏ qua tin không khớp (vd: voice-servers push) cho tới khi gặp tin khớp. */
+        JsonNode await(Predicate<JsonNode> p) throws Exception {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+            while (System.nanoTime() < end) {
+                JsonNode m = inbox.poll(200, TimeUnit.MILLISECONDS);
+                if (m != null && p.test(m)) return m;
+            }
+            throw new AssertionError("no matching message");
+        }
+
+        JsonNode awaitType(String type) throws Exception {
+            return await(m -> type.equals(m.path("type").asString()));
+        }
+
+        void close() {
+            ws.sendClose(WebSocket.NORMAL_CLOSURE, "bye");
+        }
+    }
+
+    private String login(String user) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/login"))
+                .header("Content-Type", "application/json").header("Origin", ORIGIN)
+                .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"" + user + "\",\"password\":\"" + PASSWORD + "\"}"))
+                .build();
+        var res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(204);
+        String setCookie = res.headers().firstValue("Set-Cookie").orElseThrow();
+        return setCookie.substring(0, setCookie.indexOf(';'));
+    }
+
+    private static String type(JsonNode m) {
+        return m.path("type").asString();
+    }
+
+    @Test
+    void joinOrderAndMemberJoinedArrivesBeforeRelayedOffer() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        Client carol = new Client("carol");
+        try {
+            alice.join("t1");
+            JsonNode a = alice.next();
+            assertThat(type(a)).isEqualTo("voice-joined");
+            assertThat(a.get("channel").asString()).isEqualTo("t1");
+            assertThat(a.get("members")).isEmpty();
+            assertThat(a.has("iceServers")).isTrue();
+
+            bob.join("t1");
+            JsonNode b = bob.next();
+            assertThat(type(b)).isEqualTo("voice-joined");
+            assertThat(b.get("members")).hasSize(1);
+            assertThat(b.get("members").get(0).get("username").asString()).isEqualTo("alice");
+            assertThat(b.get("members").get(0).get("connected").asBoolean()).isTrue();
+            // Bob chỉ offer SAU khi nhận voice-joined (đúng như client thật).
+            bob.send("{\"type\":\"offer\",\"to\":\"alice\",\"data\":{\"sdp\":\"v=0 fake\"}}");
+
+            JsonNode joined = alice.next();
+            assertThat(type(joined)).isEqualTo("voice-member-joined");
+            assertThat(joined.get("username").asString()).isEqualTo("bob");
+            assertThat(joined.get("channel").asString()).isEqualTo("t1");
+            assertThat(joined.get("connected").asBoolean()).isFalse(); // vào mới: chưa có peer nào
+            JsonNode offer = alice.next(); // ngay sau member-joined, không bao giờ trước
+            assertThat(type(offer)).isEqualTo("offer");
+            assertThat(offer.get("from").asString()).isEqualTo("bob");
+            assertThat(offer.get("data").get("sdp").asString()).isEqualTo("v=0 fake");
+
+            // answer ngược lại: alice → bob
+            alice.send("{\"type\":\"answer\",\"to\":\"bob\",\"data\":{\"sdp\":\"answer\"}}");
+            JsonNode answer = bob.next();
+            assertThat(type(answer)).isEqualTo("answer");
+            assertThat(answer.get("from").asString()).isEqualTo("alice");
+
+            carol.join("t1");
+            JsonNode c = carol.next();
+            assertThat(c.get("members")).hasSize(2);
+            assertThat(c.get("members").get(0).get("username").asString()).isEqualTo("alice");
+            assertThat(c.get("members").get(1).get("username").asString()).isEqualTo("bob");
+            assertThat(alice.awaitType("voice-member-joined").get("username").asString()).isEqualTo("carol");
+            assertThat(bob.awaitType("voice-member-joined").get("username").asString()).isEqualTo("carol");
+        } finally {
+            alice.close();
+            bob.close();
+            carol.close();
+        }
+    }
+
+    @Test
+    void relayToAnotherChannelOrNobodyIsRejected() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        Client carol = new Client("carol");
+        try {
+            alice.join("t2");
+            alice.next();
+            bob.join("t3");
+            bob.next();
+            alice.send("{\"type\":\"offer\",\"to\":\"bob\",\"data\":{}}");
+            assertThat(alice.next().get("code").asString()).isEqualTo("NO_TARGET");
+            alice.send("{\"type\":\"offer\",\"to\":\"ghost\",\"data\":{}}");
+            assertThat(alice.next().get("code").asString()).isEqualTo("NO_TARGET");
+            // carol chưa ở kênh nào
+            carol.send("{\"type\":\"offer\",\"to\":\"alice\",\"data\":{}}");
+            assertThat(carol.next().get("code").asString()).isEqualTo("NOT_IN_CHANNEL");
+            carol.send("{\"type\":\"voice-state\",\"muted\":true,\"deafened\":false}");
+            assertThat(carol.next().get("code").asString()).isEqualTo("NOT_IN_CHANNEL");
+            carol.send("{\"type\":\"voice-leave\"}");
+            assertThat(carol.next().get("code").asString()).isEqualTo("NOT_IN_CHANNEL");
+            carol.send("{\"type\":\"voice-join\",\"channel\":\"nope\"}");
+            assertThat(carol.next().get("code").asString()).isEqualTo("CHANNEL_NOT_FOUND");
+            carol.send("{\"type\":\"voice-join\",\"channel\":\"BAD ID\"}");
+            assertThat(carol.next().get("code").asString()).isEqualTo("BAD_MESSAGE");
+        } finally {
+            alice.close();
+            bob.close();
+            carol.close();
+        }
+    }
+
+    @Test
+    void voiceStateIsBroadcastAndPushedAndLeaveIsImmediate() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            alice.send("{\"type\":\"voice-servers\"}");
+            assertThat(type(alice.next())).isEqualTo("voice-servers");
+            alice.join("t4");
+            alice.awaitType("voice-joined");
+            bob.join("t4");
+            bob.awaitType("voice-joined");
+
+            bob.send("{\"type\":\"voice-state\",\"muted\":true,\"deafened\":false}");
+            JsonNode st = alice.awaitType("voice-state");
+            assertThat(st.get("username").asString()).isEqualTo("bob");
+            assertThat(st.get("muted").asBoolean()).isTrue();
+            assertThat(st.get("deafened").asBoolean()).isFalse();
+            // push voice-servers phản ánh mute của bob
+            JsonNode push = alice.await(m -> type(m).equals("voice-servers") && bobMuted(m, "t4"));
+            assertThat(push).isNotNull();
+
+            bob.send("{\"type\":\"voice-leave\"}");
+            JsonNode left = alice.awaitType("voice-member-left");
+            assertThat(left.get("username").asString()).isEqualTo("bob");
+            assertThat(left.get("channel").asString()).isEqualTo("t4");
+        } finally {
+            alice.close();
+            bob.close();
+        }
+    }
+
+    private static boolean bobMuted(JsonNode serversMsg, String channel) {
+        for (JsonNode ch : serversMsg.get("servers").get(0).get("channels")) {
+            if (!ch.get("id").asString().equals(channel)) continue;
+            for (JsonNode m : ch.get("members")) {
+                if (m.get("username").asString().equals("bob") && m.get("muted").asBoolean()) return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void guestVoiceJoinIsAuthRequired() throws Exception {
+        Client guest = new Client(null);
+        try {
+            guest.join("t5");
+            assertThat(guest.next().get("code").asString()).isEqualTo("AUTH_REQUIRED");
+            guest.send("{\"type\":\"offer\",\"to\":\"alice\",\"data\":{}}");
+            assertThat(guest.next().get("code").asString()).isEqualTo("NOT_IN_ROOM"); // đường phòng cũ giữ nguyên
+        } finally {
+            guest.close();
+        }
+    }
+
+    @Test
+    void channelFullAtMaxMembers() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        Client carol = new Client("carol");
+        Client dave = new Client("dave");
+        try {
+            for (Client c : new Client[] {alice, bob, carol}) {
+                c.join("t6");
+                c.awaitType("voice-joined");
+            }
+            dave.join("t6");
+            assertThat(dave.next().get("code").asString()).isEqualTo("CHANNEL_FULL");
+        } finally {
+            alice.close();
+            bob.close();
+            carol.close();
+            dave.close();
+        }
+    }
+
+    @Test
+    void secondSocketOfSameUserReplacesTheFirstWith4001() throws Exception {
+        Client alice = new Client("alice");
+        Client bob1 = new Client("bob");
+        Client bob2 = new Client("bob");
+        try {
+            alice.join("t7");
+            alice.awaitType("voice-joined");
+            bob1.join("t7");
+            bob1.awaitType("voice-joined");
+            alice.awaitType("voice-member-joined");
+
+            bob2.join("t7");
+            assertThat(bob1.closeCode.get(5, TimeUnit.SECONDS)).isEqualTo(4001);
+            JsonNode joined = bob2.awaitType("voice-joined");
+            assertThat(joined.get("members")).hasSize(1);
+            // Tab mới (connected:false): alice bỏ peer cũ, chờ offer mới; KHÔNG nhận voice-member-left.
+            JsonNode again = alice.awaitType("voice-member-joined");
+            assertThat(again.get("username").asString()).isEqualTo("bob");
+            assertThat(again.get("connected").asBoolean()).isFalse();
+            Thread.sleep(1500); // dài hơn grace: nếu close của bob1 xoá nhầm thì alice sẽ nhận member-left
+            assertThat(alice.inbox.stream().map(VoiceChannelIntegrationTest::type)).doesNotContain("voice-member-left");
+        } finally {
+            alice.close();
+            bob1.close();
+            bob2.close();
+        }
+    }
+
+    @Test
+    void socketCloseGivesGraceThenMemberLeft() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            alice.send("{\"type\":\"voice-servers\"}");
+            alice.awaitType("voice-servers");
+            alice.join("t8");
+            alice.awaitType("voice-joined");
+            bob.join("t8");
+            bob.awaitType("voice-joined");
+
+            long t0 = System.nanoTime();
+            bob.close();
+            JsonNode push = alice.await(m -> type(m).equals("voice-servers") && bobDisconnected(m));
+            assertThat(push).isNotNull();
+            JsonNode left = alice.awaitType("voice-member-left");
+            assertThat(left.get("username").asString()).isEqualTo("bob");
+            assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)).isGreaterThanOrEqualTo(900);
+            // và push cuối không còn bob
+            JsonNode last = alice.await(m -> type(m).equals("voice-servers") && !bobPresent(m));
+            assertThat(last).isNotNull();
+        } finally {
+            alice.close();
+            bob.close();
+        }
+    }
+
+    @Test
+    void rejoinWithinGraceReattachesWithoutMemberLeft() throws Exception {
+        Client alice = new Client("alice");
+        Client bob1 = new Client("carol");
+        try {
+            alice.join("general");
+            alice.awaitType("voice-joined");
+            bob1.join("general");
+            bob1.awaitType("voice-joined");
+            alice.awaitType("voice-member-joined");
+
+            bob1.close();
+            Thread.sleep(300);
+            Client bob2 = new Client("carol");
+            try {
+                bob2.rejoin("general"); // chỉ WebSocket rớt, peer vẫn chạy
+                JsonNode joined = bob2.awaitType("voice-joined");
+                assertThat(joined.get("members")).hasSize(1);
+                JsonNode again = alice.awaitType("voice-member-joined");
+                assertThat(again.get("username").asString()).isEqualTo("carol");
+                assertThat(again.get("connected").asBoolean()).isTrue();
+                Thread.sleep(1500); // qua hết grace cũ
+                assertThat(alice.inbox.stream().map(VoiceChannelIntegrationTest::type)).doesNotContain("voice-member-left");
+            } finally {
+                bob2.close();
+            }
+        } finally {
+            alice.close();
+            bob1.close();
+        }
+    }
+
+    private static boolean bobDisconnected(JsonNode serversMsg) {
+        for (JsonNode ch : serversMsg.get("servers").get(0).get("channels")) {
+            for (JsonNode m : ch.get("members")) {
+                if (m.get("username").asString().equals("bob") && !m.get("connected").asBoolean()) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean bobPresent(JsonNode serversMsg) {
+        for (JsonNode ch : serversMsg.get("servers").get(0).get("channels")) {
+            for (JsonNode m : ch.get("members")) {
+                if (m.get("username").asString().equals("bob")) return true;
+            }
+        }
+        return false;
+    }
+}

@@ -22,9 +22,10 @@ Scope per version (MVP / V2 / Later): see [DESIGN.md §0](DESIGN.md).
 **Voice channels** (design: [VOICE.md](VOICE.md), not started)
 - [ ] Stage V0: Spike: echo, noise suppression, system-audio echo while sharing, mouth-to-ear latency. **Page built** (`/spike/voice`); the 4 measurements need you (two machines, ears)
 - [ ] Stage V1a: Login (accounts in config, signed cookie) + Discord-like UI shell, no audio yet. **Code done:** 60 server tests pass, login → shell checked in the browser on a test port. Still open: real accounts with `scripts/add-user.ps1`, a friend logging in through the tunnel
-- [ ] Stage V1b: 1-to-1 voice in the shell: mute/deafen/disconnect, device selection, AEC/NS/AGC, mic test, speaking ring
-- [ ] Stage V2: Up to 5 people: mesh, newcomer offers, live member lists, per-user volume, Voice Activity / Push to Talk
-- [ ] Stage V3: Self-healing voice: grace period, rejoin, ICE restart per pair, server restart
+- [ ] Stage V1b: 1-to-1 voice in the shell: mute/deafen/disconnect, device selection, AEC/NS/AGC, mic test, speaking ring. **Code done, checked with 2 silent browser tabs** (fake mic, audio output blocked): P2P connected, audio both ways, speaking rings, mute badge, Disconnect stops the mic. Still open: a real call over the internet
+- [ ] Stage V2: Up to 5 people: mesh, newcomer offers, live member lists, per-user volume, Voice Activity / Push to Talk. **Code done:** registry race test (6 joiners × 50 rounds, exactly one offerer per pair). Still open: 3–5 real people, PTT and Voice Activity by ear
+- [ ] Stage V3: Self-healing voice: grace period, rejoin, ICE restart per pair, server restart. **Code done:** server restart mid-call kept the same peer connection and both rejoined on their own; reload within the grace period reconnected. Still open: cable unplug / Wi-Fi→4G
+- Bugs found only by running it: VA never opened the mic (meter track cloned while disabled) · stale UI after every deploy (`index.html` answered 304 because all builds are dated 1980; also on `main`) · a reloaded tab was ignored by the others (server now forwards the client's `connected` flag)
 - [ ] Stage V4: Go Live like Discord: any member, LIVE badge, opt-in Watch Stream, several streamers, watcher cap
 - [ ] Stage V5: Polish: editable display names, member counts, chimes, shortcuts, per-peer stats, Kick
 

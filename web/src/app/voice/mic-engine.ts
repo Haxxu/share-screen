@@ -1,0 +1,234 @@
+import { signal } from '@angular/core';
+import { AudioSettingsService } from './audio-settings.service';
+
+/** Giữ mic mở thêm sau khi hết nói, để không cắt đuôi chữ (VD15). */
+const HANG_MS = 300;
+/** Vòng đo mức âm: 20 ms = 1 frame Opus. */
+const TICK_MS = 20;
+/** Vòng sáng avatar còn giữ thêm 250 ms sau khi hết nói (chống nhấp nháy). */
+export const SPEAK_HOLD_MS = 250;
+/** Khi PTT không có "ngưỡng": coi là đang nói nếu to hơn mức này. */
+const PTT_SPEAKING_DB = -48;
+const AUTO_MARGIN_DB = 10;
+const AUTO_MIN_DB = -55;
+const AUTO_MAX_DB = -25;
+
+/**
+ * InputModeController + mic (VOICE.md §5, VD15). Một track mic dùng chung cho mọi sender; nói hay không
+ * chỉ là lật `track.enabled` (giống mute, VD7): tức thì, không đàm phán lại.
+ *
+ *   transmitting = !muted && !deafened && (pushToTalk ? keyHeld || đang trong release delay
+ *                                                      : mức > ngưỡng || đang trong hang time)
+ */
+export class MicEngine {
+  /** Mic đang được gửi đi thật sự (đèn trên nút mic, PTT). */
+  readonly transmitting = signal(false);
+  /** Đang nói thật (đang gửi VÀ có tiếng): để vẽ vòng sáng của chính mình. */
+  readonly speaking = signal(false);
+  /** Mức hiện tại, dBFS. */
+  readonly levelDb = signal(-100);
+
+  /** Track gửi đi (có thể enabled=false). Null = không có mic (từ chối quyền / không có thiết bị). */
+  track: MediaStreamTrack | null = null;
+
+  private stream: MediaStream | null = null;
+  /**
+   * Track NHÂN BẢN chỉ để đo mức. Vì sao: khi mic tắt ta đặt enabled=false trên track gửi đi, và một
+   * AnalyserNode đọc chính track đó sẽ thấy toàn số 0 → Voice Activity không bao giờ biết bạn đã nói lại
+   * để mở mic. Clone có cờ enabled riêng nên luôn nghe được.
+   */
+  private meterTrack: MediaStreamTrack | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private buf: Float32Array<ArrayBuffer> | null = null;
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  private keyHeld = false;
+  private releaseUntil = 0;
+  private lastAbove = 0;
+  private lastSpeech = 0;
+  /** Mức ồn nền ước lượng (dBFS) để tính ngưỡng tự động. */
+  private noiseFloor = -60;
+  private off = false;
+  private listening = false;
+
+  /** Ngưỡng đang áp dụng (dBFS), UI có thể vẽ. */
+  readonly thresholdDb = signal(-45);
+
+  constructor(
+    private readonly cfg: AudioSettingsService,
+    private readonly ctx: AudioContext,
+    private readonly onEnded: () => void,
+  ) {}
+
+  /**
+   * Mở mic theo cài đặt. Thiết bị đã lưu không còn cắm → OverconstrainedError → thử lại với mặc định.
+   * Ném lỗi nếu bị từ chối: VoiceService bắt và vào kênh ở chế độ chỉ nghe.
+   */
+  async acquire(): Promise<{ fellBack: boolean }> {
+    let fellBack = false;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: this.cfg.micConstraints() });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'OverconstrainedError' && this.cfg.settings().inputDeviceId) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: this.cfg.micConstraints(false) });
+        fellBack = true;
+      } else {
+        throw e;
+      }
+    }
+    this.attach(stream);
+    return { fellBack };
+  }
+
+  /** Thay mic (đổi thiết bị / AEC / NS / AGC). Trả track mới để VoiceService replaceTrack. */
+  async reacquire(): Promise<{ fellBack: boolean }> {
+    const oldStream = this.stream;
+    const oldMeter = this.meterTrack;
+    const oldSource = this.source;
+    // Không dừng mic cũ trước: nếu thiết bị mới lỗi thì vẫn còn mic cũ nói tiếp được.
+    const res = await this.acquire();
+    oldSource?.disconnect();
+    oldMeter?.stop();
+    oldStream?.getTracks().forEach((t) => t.stop());
+    return res;
+  }
+
+  private attach(stream: MediaStream): void {
+    const track = stream.getAudioTracks()[0];
+    track.enabled = false; // chưa quyết định nói hay không → mặc định im, evaluate() mở sau
+    this.stream = stream;
+    this.track = track;
+    track.addEventListener('ended', () => {
+      if (this.track === track) this.onEnded(); // rút USB mic: VoiceService thử mở lại với mặc định
+    });
+    this.meterTrack = track.clone();
+    // clone() chép cả trạng thái enabled=false ở trên → track đo sẽ luôn im lặng và Voice Activity không bao giờ
+    // mở mic (lỗi bắt được khi thử 2 tab). Track đo phải luôn bật, độc lập với track gửi đi.
+    this.meterTrack.enabled = true;
+    this.source = this.ctx.createMediaStreamSource(new MediaStream([this.meterTrack]));
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.buf = new Float32Array(this.analyser.fftSize);
+    this.source.connect(this.analyser); // KHÔNG nối ra loa: chỉ đo, không nghe lại mình
+    if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.evaluate();
+  }
+
+  /** muted = tắt tay hoặc deafen (VoiceControlsService.micOff). */
+  setOff(off: boolean): void {
+    this.off = off;
+    this.evaluate();
+  }
+
+  // ---------- Push to Talk ----------
+
+  /** Bật lắng nghe phím PTT (gọi khi vào kênh). */
+  listen(): void {
+    if (this.listening) return;
+    this.listening = true;
+    document.addEventListener('keydown', this.onKeyDown);
+    document.addEventListener('keyup', this.onKeyUp);
+    // Nhả phím khi cửa sổ KHÁC đang có focus thì keyup không bao giờ tới trang này → mic kẹt mở mãi.
+    // Nên mất focus / ẩn tab = coi như đã nhả.
+    window.addEventListener('blur', this.releaseKey);
+    document.addEventListener('visibilitychange', this.onVisibility);
+  }
+
+  private stopListening(): void {
+    if (!this.listening) return;
+    this.listening = false;
+    document.removeEventListener('keydown', this.onKeyDown);
+    document.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.releaseKey);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+  }
+
+  private static typing(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (!el || !el.tagName) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    const s = this.cfg.settings();
+    if (!s.pushToTalk || this.cfg.recordingKey() || e.code !== s.pttKey) return;
+    if (MicEngine.typing(e.target)) return; // đang gõ chữ thì không phát (phím PTT có thể là một chữ cái)
+    if (e.repeat) return;
+    this.keyHeld = true;
+    this.evaluate(); // ngay lập tức, không đợi vòng 20 ms: PTT phải trong 1 frame
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    const s = this.cfg.settings();
+    if (e.code !== s.pttKey || !this.keyHeld) return; // keyup luôn xử lý dù đang ở ô nhập, để không kẹt
+    this.releaseKey();
+  };
+
+  private readonly releaseKey = (): void => {
+    if (!this.keyHeld) return;
+    this.keyHeld = false;
+    this.releaseUntil = performance.now() + this.cfg.settings().pttReleaseMs;
+    this.evaluate();
+  };
+
+  private readonly onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') this.releaseKey();
+  };
+
+  // ---------- Quyết định nói / không ----------
+
+  private tick(): void {
+    if (!this.analyser || !this.buf) return;
+    this.analyser.getFloatTimeDomainData(this.buf);
+    let sum = 0;
+    for (const v of this.buf) sum += v * v;
+    const db = 20 * Math.log10(Math.sqrt(sum / this.buf.length) || 1e-5);
+    this.levelDb.set(db);
+    const now = performance.now();
+    const s = this.cfg.settings();
+
+    // Ước lượng mức ồn nền: tụt nhanh xuống mức thấp hơn, nhích lên rất chậm; chỉ cập nhật khi KHÔNG đang
+    // nói, kẻo giọng nói kéo nền lên rồi ngưỡng tự đẩy cao theo.
+    if (!this.transmitting()) {
+      this.noiseFloor = db < this.noiseFloor ? this.noiseFloor + (db - this.noiseFloor) * 0.2 : this.noiseFloor + (db - this.noiseFloor) * 0.003;
+    }
+    const threshold = s.autoSensitivity ? Math.min(AUTO_MAX_DB, Math.max(AUTO_MIN_DB, this.noiseFloor + AUTO_MARGIN_DB)) : s.sensitivityDb;
+    this.thresholdDb.set(threshold);
+    if (db > threshold) this.lastAbove = now;
+    if (db > (s.pushToTalk ? PTT_SPEAKING_DB : threshold)) this.lastSpeech = now;
+
+    this.evaluate(now);
+  }
+
+  /** Tính transmitting và ghi vào track.enabled. Gọi từ vòng đo, khi bấm phím, khi đổi mute. */
+  evaluate(now = performance.now()): void {
+    const s = this.cfg.settings();
+    const gate = s.pushToTalk ? this.keyHeld || now < this.releaseUntil : now - this.lastAbove < HANG_MS;
+    const tx = !!this.track && !this.off && gate;
+    if (this.track && this.track.enabled !== tx) this.track.enabled = tx;
+    if (this.transmitting() !== tx) this.transmitting.set(tx);
+    const sp = tx && now - this.lastSpeech < SPEAK_HOLD_MS;
+    if (this.speaking() !== sp) this.speaking.set(sp);
+  }
+
+  /** Dừng hẳn: tắt mic (đèn mic của Chrome phải tắt) và gỡ bộ lắng nghe phím. */
+  dispose(): void {
+    this.stopListening();
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.source?.disconnect();
+    this.meterTrack?.stop();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.track = null;
+    this.stream = null;
+    this.meterTrack = null;
+    this.source = null;
+    this.analyser = null;
+    this.keyHeld = false;
+    this.transmitting.set(false);
+    this.speaking.set(false);
+    this.levelDb.set(-100);
+  }
+}

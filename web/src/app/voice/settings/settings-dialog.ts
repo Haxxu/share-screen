@@ -49,12 +49,37 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
             }
             <div class="row">
               <button class="pri" (click)="testing() ? stopTest() : startTest()">{{ i.t(testing() ? 'settings.testStop' : 'settings.testStart') }}</button>
-              <div class="meter"><div class="bar" [style.width.%]="level()"></div></div>
+              <div class="meter">
+                <div class="bar" [style.width.%]="level()"></div>
+                @if (!s().pushToTalk && !s().autoSensitivity) {
+                  <div class="thr" [style.left.%]="thresholdPct()"></div>
+                }
+              </div>
             </div>
             <p class="muted small">{{ i.t('settings.testHint') }}</p>
             @if (testError()) {
               <p class="error small">{{ testError() }}</p>
             }
+
+            <h3>{{ i.t('settings.inputMode') }}</h3>
+            <label class="sw"><input type="checkbox" [checked]="s().pushToTalk" (change)="cfg.update({ pushToTalk: !s().pushToTalk })" /> {{ i.t('settings.ptt') }}</label>
+            @if (s().pushToTalk) {
+              <div class="row">
+                <button class="pri" (click)="recording() ? cancelRecord() : startRecord()">{{ recording() ? i.t('settings.pttPress') : i.t('settings.pttRecord') }}</button>
+                <span class="key">{{ keyLabel(s().pttKey) }}</span>
+              </div>
+              <label>{{ i.t('settings.pttRelease') }}: {{ s().pttReleaseMs }} ms
+                <input type="range" min="0" max="2000" step="10" [value]="s().pttReleaseMs" (input)="cfg.update({ pttReleaseMs: +$any($event.target).value })" />
+              </label>
+              <p class="muted small">{{ i.t('settings.pttFocusNote') }}</p>
+            } @else {
+              <label class="sw"><input type="checkbox" [checked]="s().autoSensitivity" (change)="cfg.update({ autoSensitivity: !s().autoSensitivity })" /> {{ i.t('settings.autoSens') }}</label>
+              <label>{{ i.t('settings.sensitivity') }}: {{ s().sensitivityDb }} dBFS
+                <input type="range" min="-60" max="0" step="1" [value]="s().sensitivityDb" [disabled]="s().autoSensitivity" (input)="cfg.update({ sensitivityDb: +$any($event.target).value })" />
+              </label>
+              <p class="muted small">{{ i.t('settings.sensHint') }}</p>
+            }
+
             <label class="sw"><input type="checkbox" [checked]="s().aec" (change)="toggle('aec')" /> {{ i.t('settings.aec') }}</label>
             @if (!s().aec) {
               <p class="warn-banner small">{{ i.t('settings.aecWarn') }}</p>
@@ -85,7 +110,11 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
     select:disabled { opacity: 0.5; }
     .pri { background: #5865f2; }
     .row { display: flex; align-items: center; gap: 12px; width: 100%; }
-    .meter { flex: 1; height: 10px; background: #1e1f22; border-radius: 5px; overflow: hidden; }
+    .meter { position: relative; flex: 1; height: 10px; background: #1e1f22; border-radius: 5px; overflow: hidden; }
+    .thr { position: absolute; top: 0; bottom: 0; width: 2px; background: #f0b232; }
+    h3 { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; color: #b5bac1; }
+    .key { background: #1e1f22; border-radius: 4px; padding: 6px 12px; font-family: monospace; }
+    input[type=range] { width: 100%; }
     .bar { height: 100%; background: #23a559; transition: width 0.06s linear; }
     p { margin: 0; }
   `,
@@ -111,6 +140,10 @@ export class SettingsDialog {
   protected readonly testing = signal(false);
   protected readonly level = signal(0);
   protected readonly testError = signal('');
+  protected readonly recording = signal(false);
+  /** Vạch ngưỡng thủ công trên thanh đo: cùng thang -60..0 dBFS với level(). */
+  protected readonly thresholdPct = computed(() => ((this.s().sensitivityDb + 60) / 60) * 100);
+  private keyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
@@ -124,6 +157,7 @@ export class SettingsDialog {
     // Đóng dialog (kể cả bị huỷ khi rời trang) → luôn tắt mic, không để đèn mic sáng.
     inject(DestroyRef).onDestroy(() => {
       navigator.mediaDevices.removeEventListener('devicechange', this.onDeviceChange);
+      this.cancelRecord();
       this.stopTest();
     });
   }
@@ -131,6 +165,36 @@ export class SettingsDialog {
   @HostListener('document:keydown.escape')
   protected close(): void {
     this.closed.emit();
+  }
+
+  /** "Record keybind": phím kế tiếp thành phím PTT (Esc = huỷ). Lưu KeyboardEvent.code: không đổi theo bố cục bàn phím. */
+  protected startRecord(): void {
+    this.cancelRecord();
+    this.recording.set(true);
+    this.cfg.recordingKey.set(true); // bộ lắng nghe PTT bỏ qua phím này
+    // Pha capture + stopImmediatePropagation: Esc huỷ việc gán chứ không đóng cả dialog.
+    this.keyHandler = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code !== 'Escape') this.cfg.update({ pttKey: e.code });
+      this.cancelRecord();
+    };
+    document.addEventListener('keydown', this.keyHandler, true);
+  }
+
+  protected cancelRecord(): void {
+    if (this.keyHandler) document.removeEventListener('keydown', this.keyHandler, true);
+    this.keyHandler = null;
+    this.recording.set(false);
+    // Hoãn một nhịp: keyup của chính phím vừa gán không được tính là PTT.
+    setTimeout(() => this.cfg.recordingKey.set(false));
+  }
+
+  protected keyLabel(code: string): string {
+    if (code === 'Backquote') return '` (Backquote)';
+    if (code.startsWith('Key')) return code.slice(3);
+    if (code.startsWith('Digit')) return code.slice(5);
+    return code;
   }
 
   private async refreshDevices(): Promise<void> {

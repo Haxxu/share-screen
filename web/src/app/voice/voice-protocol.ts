@@ -24,8 +24,50 @@ export interface VoiceServerInfo {
   channels: VoiceChannelInfo[];
 }
 
-/** Server trả danh sách (và gửi lại mỗi khi thành viên đổi). */
-export type VoiceServerMessage = { type: 'voice-servers'; servers: VoiceServerInfo[] };
 
 /** Mã đóng: cookie hết hạn hoặc tài khoản bị xoá → về /login. */
 export const CLOSE_SESSION_EXPIRED = 4006;
+
+/** Server báo mình đã vào kênh: danh sách thành viên KHÔNG gồm mình → mình là bên gọi (offer) cho từng người. */
+export interface VoiceJoinedMessage {
+  type: 'voice-joined';
+  channel: string;
+  members: VoiceMember[];
+  iceServers: RTCIceServer[];
+}
+/** Người mới vào: mình CHỜ offer của họ (server đảm bảo tin này tới trước offer). */
+export interface VoiceMemberJoinedMessage extends VoiceMember {
+  type: 'voice-member-joined';
+  channel: string;
+}
+export interface VoiceMemberLeftMessage {
+  type: 'voice-member-left';
+  channel: string;
+  username: string;
+}
+export interface VoiceStateMessage {
+  type: 'voice-state';
+  username: string;
+  muted: boolean;
+  deafened: boolean;
+}
+
+/** Mã đóng: bạn vừa vào voice từ tab khác (tab này dừng hẳn, không nối lại). */
+export const CLOSE_VOICE_REPLACED = 4001;
+
+/** Tên kết nối trong data.pc: voice tách khỏi Go Live (V4) để đổi codec/bắt đầu stream không làm đứt tiếng nói. */
+export const VOICE_PC = 'voice';
+
+export type PeerStatus = 'connecting' | 'connected' | 'reconnecting' | 'failed';
+
+/** Mã lỗi voice mà UI dịch được (messages.ts: err.<CODE>). */
+export const VOICE_ERROR_CODES = ['CHANNEL_FULL', 'CHANNEL_NOT_FOUND', 'NOT_IN_CHANNEL', 'NO_TARGET'] as const;
+
+/** Mọi tin voice từ server → client (gộp vào ServerMessage ở signaling.service). */
+export type VoiceServerMessage =
+  /** Server trả danh sách (và gửi lại mỗi khi thành viên đổi). */
+  | { type: 'voice-servers'; servers: VoiceServerInfo[] }
+  | VoiceJoinedMessage
+  | VoiceMemberJoinedMessage
+  | VoiceMemberLeftMessage
+  | VoiceStateMessage;

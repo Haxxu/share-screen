@@ -23,9 +23,10 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 **Voice channel** (design: [VOICE.md](VOICE.md), chưa bắt đầu)
 - [ ] Giai đoạn V0: Spike: echo, khử ồn, echo âm thanh hệ thống khi share, độ trễ miệng tới tai. **Đã có trang** (`/spike/voice`); 4 phép đo cần bạn làm (hai máy, nghe bằng tai)
 - [ ] Giai đoạn V1a: Đăng nhập (tài khoản trong config, cookie có chữ ký) + khung giao diện kiểu Discord, chưa có âm thanh. **Code xong:** 60 test server pass, đã thử đăng nhập → khung giao diện trên trình duyệt ở port test. Còn: tạo tài khoản thật bằng `scripts/add-user.ps1`, bạn bè đăng nhập qua tunnel
-- [ ] Giai đoạn V1b: Voice 1-1 trong khung giao diện: mute/deafen/ngắt kết nối, chọn thiết bị, AEC/NS/AGC, thử mic, viền đang nói
-- [ ] Giai đoạn V2: Tối đa 5 người: mesh, người mới offer, danh sách thành viên cập nhật trực tiếp, volume từng người, Voice Activity / Push to Talk
-- [ ] Giai đoạn V3: Voice tự hồi phục: thời gian chờ, vào lại, ICE restart theo cặp, restart server
+- [ ] Giai đoạn V1b: Voice 1-1 trong khung giao diện: mute/deafen/ngắt kết nối, chọn thiết bị, AEC/NS/AGC, thử mic, viền đang nói. **Code xong, đã thử bằng 2 tab im lặng** (mic giả, chặn đường ra loa): P2P nối được, âm thanh hai chiều, viền đang nói, badge mute, Ngắt kết nối tắt mic. Còn: gọi thật qua internet
+- [ ] Giai đoạn V2: Tối đa 5 người: mesh, người mới offer, danh sách thành viên cập nhật trực tiếp, volume từng người, Voice Activity / Push to Talk. **Code xong:** test race sổ thành viên (6 người vào cùng lúc × 50 lần, mỗi cặp đúng một bên offer). Còn: 3–5 người thật, nghe thử PTT và Voice Activity
+- [ ] Giai đoạn V3: Voice tự hồi phục: thời gian chờ, vào lại, ICE restart theo cặp, restart server. **Code xong:** restart server giữa cuộc gọi vẫn giữ nguyên peer connection, hai bên tự vào lại; F5 trong thời gian chờ nối lại được. Còn: rút dây mạng / Wi-Fi→4G
+- Lỗi chỉ lộ ra khi chạy thật: Voice Activity không bao giờ mở mic (track đo được clone lúc đang tắt) · giao diện cũ sau mỗi lần cập nhật (`index.html` trả 304 vì mọi bản build đều mang ngày 1980; `main` cũng dính) · tab vừa F5 bị người khác bỏ qua (server giờ chuyển đúng cờ `connected` của client)
 - [ ] Giai đoạn V4: Go Live giống Discord: ai cũng live được, badge LIVE, tự chọn Watch Stream, nhiều người live, giới hạn người xem
 - [ ] Giai đoạn V5: Hoàn thiện: tên hiển thị tự sửa, số người mỗi kênh, tiếng báo, phím tắt, stats từng peer, Kick
 

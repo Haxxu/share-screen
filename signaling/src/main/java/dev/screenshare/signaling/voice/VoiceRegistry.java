@@ -1,0 +1,72 @@
+package dev.screenshare.signaling.voice;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.web.socket.WebSocketSession;
+
+/**
+ * Sổ thành viên các kênh voice. Là interface để sau này đổi implement (nhiều instance → Redis) mà không sửa
+ * handler (D3). Mọi thao tác "kiểm tra + sửa + chụp danh sách + quyết định báo ai" là MỘT bước atomic: người gọi
+ * nhận kết quả bất biến rồi mới đi gửi tin (gửi có thể chặn tới 5 s nên không được gửi khi đang giữ khoá).
+ */
+public interface VoiceRegistry {
+
+    /** Ảnh chụp bất biến của một thành viên. connected=false: WebSocket đã rớt, đang trong thời gian chờ (grace). */
+    record Member(String username, boolean muted, boolean deafened, boolean connected) {}
+
+    /** Một người đã rời kênh, kèm những session cần được báo (các thành viên còn lại đang kết nối). */
+    record Left(String channel, String username, List<WebSocketSession> recipients) {}
+
+    sealed interface JoinResult {
+        record NotFound() implements JoinResult {}
+
+        record Full() implements JoinResult {}
+
+        /**
+         * @param others     mọi người KHÁC trong kênh tại đúng thời điểm vào (không có self), theo thứ tự vào kênh
+         * @param recipients những session cần nhận voice-member-joined (rỗng khi chỉ là vào lại idempotent)
+         * @param replaced   session CŨ của cùng username vẫn đang mở (người này vào từ tab khác) → phải đóng 4001
+         * @param left       kênh cũ vừa rời (nếu đang ở kênh khác), để báo voice-member-left
+         * @param idempotent cùng session vào lại đúng kênh đang ở: chỉ gửi lại voice-joined
+         */
+        record Joined(String channel, Member self, List<Member> others, List<WebSocketSession> recipients,
+                WebSocketSession replaced, Left left, boolean idempotent) implements JoinResult {}
+    }
+
+    sealed interface RelayResult {
+        record NotInChannel() implements RelayResult {}
+
+        record NoTarget() implements RelayResult {}
+
+        record Target(String from, WebSocketSession session) implements RelayResult {}
+    }
+
+    /** Kết quả đổi mic/tai nghe: kênh + những session khác cần được báo. */
+    record StateChange(String channel, Member self, List<WebSocketSession> recipients) {}
+
+    /** WebSocket vừa rớt: thành viên giữ chỗ với generation để lúc hết hạn biết còn đúng "bản" này không. */
+    record Detached(String channel, String username, long generation) {}
+
+    /** @param muted/deafened trạng thái khởi tạo; null = giữ trạng thái cũ (vào lại trong grace) hoặc false */
+    JoinResult join(String channel, String username, WebSocketSession session, Boolean muted, Boolean deafened);
+
+    /** Rời ngay (voice-leave). Chỉ khi username đang gắn đúng session này. */
+    Optional<Left> leave(String username, WebSocketSession session);
+
+    /** WebSocket đóng: giữ chỗ, connected=false. Rỗng nếu session này không còn là chủ của thành viên (đã bị thay). */
+    Optional<Detached> detach(String username, WebSocketSession session);
+
+    /** Hết grace: chỉ xoá nếu thành viên VẪN là bản disconnected đó (chưa vào lại, chưa bị thay). */
+    Optional<Left> expire(String username, long generation);
+
+    Optional<StateChange> setState(String username, WebSocketSession session, boolean muted, boolean deafened);
+
+    /** Tìm session đích để chuyển offer/answer/ice: cả hai phải cùng kênh và đích đang kết nối. */
+    RelayResult relayTarget(String fromUsername, WebSocketSession from, String toUsername);
+
+    /** Danh sách thành viên từng kênh (channelId → members), mọi kênh trong config đều có mặt (có thể rỗng). */
+    Map<String, List<Member>> snapshot();
+
+    boolean channelExists(String channel);
+}

@@ -1,0 +1,555 @@
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AuthService } from '../auth/auth.service';
+import { I18n } from '../i18n/i18n.service';
+import { ServerMessage, SignalCandidate, SignalDescription, SignalingService } from '../webrtc/signaling.service';
+import { DEFAULT_ICE_SERVERS } from '../webrtc/webrtc';
+import { AudioOut } from './audio-out';
+import { AudioSettingsService } from './audio-settings.service';
+import { MicEngine, SPEAK_HOLD_MS } from './mic-engine';
+import { MAX_REBUILDS, PeerHost, VoicePeer } from './voice-peer';
+import { CLOSE_VOICE_REPLACED, PeerStatus, VOICE_PC, VoiceChannelInfo, VoiceJoinedMessage, VoiceMember, VoiceServerInfo } from './voice-protocol';
+import { VoiceControlsService } from './voice-controls.service';
+
+const CHANNEL_KEY = 'voice.channel';
+/** audioLevel (tuyến tính 0..1) trên mức này coi là đang nói (~ -40 dBFS). */
+const REMOTE_SPEAK_LEVEL = 0.01;
+const SPEAK_POLL_MS = 100;
+const PING_POLL_MS = 2_000;
+/** Server giữ thành viên mất kết nối 20 s (VD11): peer của người "biến mất khỏi danh sách" giữ thêm chừng đó. */
+const ORPHAN_GRACE_MS = 25_000;
+
+export type VoicePhase = 'idle' | 'joining' | 'joined' | 'replaced';
+
+export interface RosterEntry extends VoiceMember {
+  isMe: boolean;
+  status: PeerStatus;
+  speaking: boolean;
+}
+
+export interface VoiceNotice {
+  kind: 'error' | 'warn';
+  text: string;
+}
+
+/**
+ * Toàn bộ logic voice của MỘT tab (VOICE.md §5). Provide ở cấp Shell, cạnh SignalingService của nó.
+ *
+ *  - Full-mesh: mỗi thành viên khác một VoicePeer. Người MỚI vào gọi (offer) cho người đã có (VD5):
+ *    voice-joined → mình offer cho mọi người trong danh sách; voice-member-joined → mình chờ offer.
+ *  - Một track mic duy nhất dùng chung mọi sender; nói hay không = track.enabled (MicEngine).
+ *  - Mọi thứ chỉ chạy trong khi đang ở trong kênh: rời kênh/đóng trang thì tắt mic, đóng peer, đóng AudioContext.
+ */
+@Injectable()
+export class VoiceService {
+  private readonly signaling = inject(SignalingService);
+  private readonly auth = inject(AuthService);
+  private readonly i = inject(I18n);
+  private readonly cfg = inject(AudioSettingsService);
+  private readonly controls = inject(VoiceControlsService);
+
+  readonly servers = signal<VoiceServerInfo[]>([]);
+  readonly phase = signal<VoicePhase>('idle');
+  /** Kênh mình đang ở (hoặc đang vào). */
+  readonly channelId = signal<string | null>(null);
+  /** Sau khi tải lại trang: kênh đang ở trước đó, chờ bấm "Vào lại" (autoplay policy cần một cú bấm). */
+  readonly rejoinChannel = signal<string | null>(sessionStorage.getItem(CHANNEL_KEY));
+  readonly peerStatus = signal<Record<string, PeerStatus>>({});
+  readonly speaking = signal<ReadonlySet<string>>(new Set());
+  readonly pingMs = signal<number | null>(null);
+  readonly transmitting = signal(false);
+  readonly notice = signal<VoiceNotice | null>(null);
+  /** Mic không mở được: đang ở chế độ chỉ nghe. */
+  readonly receiveOnly = signal(false);
+
+  readonly currentChannel = computed<VoiceChannelInfo | undefined>(() => {
+    const id = this.channelId();
+    if (!id) return undefined;
+    for (const s of this.servers()) {
+      const c = s.channels.find((x) => x.id === id);
+      if (c) return c;
+    }
+    return undefined;
+  });
+
+  readonly channelName = computed(() => this.currentChannel()?.name ?? this.channelId() ?? '');
+  readonly rejoinName = computed(() => {
+    const id = this.rejoinChannel();
+    for (const s of this.servers()) for (const c of s.channels) if (c.id === id) return c.name;
+    return id ?? '';
+  });
+
+  /** Thành viên của kênh mình đang ở (gồm cả mình, mình đứng đầu). */
+  readonly roster = computed<RosterEntry[]>(() => {
+    const ch = this.currentChannel();
+    const me = this.auth.user();
+    if (!ch || !me || this.phase() === 'idle') return [];
+    const speaking = this.speaking();
+    const status = this.peerStatus();
+    const others = ch.members
+      .filter((m) => m.username !== me)
+      .map((m) => ({ ...m, isMe: false, status: status[m.username] ?? ('connecting' as PeerStatus), speaking: speaking.has(m.username) }));
+    const mine: RosterEntry = {
+      username: me,
+      // Trạng thái của MÌNH lấy từ nút bấm cục bộ cho phản hồi tức thì, không đợi server dội lại.
+      muted: this.controls.micMuted(),
+      deafened: this.controls.deafened(),
+      connected: true,
+      isMe: true,
+      status: 'connected',
+      speaking: speaking.has(me),
+    };
+    return [mine, ...others];
+  });
+
+  private out: AudioOut | null = null;
+  private mic: MicEngine | null = null;
+  private iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+  private readonly peers = new Map<string, VoicePeer>();
+  /** Gen cao nhất từng dùng với mỗi người: gen mới luôn lớn hơn, kể cả sau khi peer cũ đã đóng. */
+  private readonly lastGen = new Map<string, number>();
+  private readonly rebuilds = new Map<string, number>();
+  private readonly orphans = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly lastSpoke = new Map<string, number>();
+  private joining = false;
+  private speakTimer: ReturnType<typeof setInterval> | undefined;
+  private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private lastRejoinNudge = 0;
+  private micKeyApplied = '';
+
+  private readonly host: PeerHost = {
+    send: (type, to, data) => void this.signaling.send({ type, to, data }),
+    micTrack: () => this.mic?.track ?? null,
+    onStatus: (user, peer, status) => {
+      if (this.peers.get(user) !== peer) return;
+      this.peerStatus.update((m) => ({ ...m, [user]: status }));
+      if (status === 'connected') this.rebuilds.delete(user);
+    },
+    onStream: (user, peer, stream) => {
+      if (this.peers.get(user) === peer) this.out?.attach(user, stream, this.cfg.volumeOf(user));
+    },
+    onRebuild: (user, peer) => this.rebuild(user, peer),
+  };
+
+  constructor() {
+    this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => this.onMessage(m));
+    this.signaling.opened$.pipe(takeUntilDestroyed()).subscribe(({ reconnect }) => {
+      // Mỗi lần (nối lại) mở được socket phải hỏi lại: server không nhớ socket mới đã đăng ký nhận cập nhật.
+      this.signaling.send({ type: 'voice-servers' });
+      // V3: đang trong kênh mà rớt signaling → báo "mình vẫn còn peer đang chạy" (connected: true) để server
+      // giữ chỗ và không bắt mọi người dựng lại từ đầu.
+      const ch = this.channelId();
+      if (reconnect && ch && this.phase() !== 'idle' && this.phase() !== 'replaced') {
+        this.signaling.send({ type: 'voice-join', channel: ch, connected: true });
+      }
+    });
+
+    // 4001 = vừa vào voice ở tab khác: tab này dừng hẳn (SignalingService không nối lại với mã này).
+    effect(() => {
+      if (this.signaling.closeCode() === CLOSE_VOICE_REPLACED) untracked(() => this.onReplaced());
+    });
+
+    // Mute/deafen: ghi vào mic + loa ngay, rồi báo server để người khác thấy biểu tượng.
+    effect(() => {
+      const off = this.controls.micOff();
+      const deaf = this.controls.deafened();
+      this.controls.micMuted();
+      untracked(() => {
+        this.mic?.setOff(off);
+        this.out?.setDeafened(deaf);
+        if (this.phase() === 'joined') this.sendState();
+      });
+    });
+
+    // Đổi thiết bị vào / AEC / NS / AGC giữa cuộc gọi: mở lại mic rồi replaceTrack, không đàm phán lại.
+    const micKey = computed(() => {
+      const s = this.cfg.settings();
+      return `${s.inputDeviceId}|${s.aec}|${s.ns}|${s.agc}`;
+    });
+    effect(() => {
+      const key = micKey();
+      untracked(() => {
+        if (!this.mic || key === this.micKeyApplied) return;
+        this.micKeyApplied = key;
+        void this.swapMic();
+      });
+    });
+
+    // Đổi loa giữa cuộc gọi.
+    const outKey = computed(() => this.cfg.settings().outputDeviceId);
+    effect(() => {
+      const id = outKey();
+      untracked(() => void this.out?.setOutput(id));
+    });
+
+    const onDeviceChange = () => void this.checkOutputStillThere();
+    navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
+
+    inject(DestroyRef).onDestroy(() => {
+      navigator.mediaDevices.removeEventListener('devicechange', onDeviceChange);
+      this.leave(); // đóng tab/rời /app: tắt mic, đóng peer, báo server
+    });
+  }
+
+  // ---------- Vào / rời ----------
+
+  /** Gọi từ một cú bấm của người dùng: AudioContext chỉ resume được trong thao tác người dùng. */
+  async join(channelId: string): Promise<void> {
+    if (this.phase() === 'replaced' || this.joining || this.channelId() === channelId) return;
+    if (this.signaling.state() !== 'open') {
+      this.notice.set({ kind: 'error', text: this.i.t('voice.err.offline') });
+      return;
+    }
+    this.joining = true;
+    try {
+      this.notice.set(null);
+      this.ensureAudio(); // đồng bộ, TRƯỚC mọi await (còn trong cú bấm)
+      if (this.channelId()) this.resetPeers(); // chuyển kênh: server tự đưa mình ra khỏi kênh cũ
+      this.channelId.set(channelId);
+      this.phase.set('joining');
+      await this.ensureMic();
+      if (this.channelId() !== channelId || this.phase() !== 'joining') return; // đã rời trong lúc chờ quyền mic
+      sessionStorage.setItem(CHANNEL_KEY, channelId);
+      this.rejoinChannel.set(null);
+      if (!this.signaling.send({ type: 'voice-join', channel: channelId, connected: false })) {
+        this.failJoin(this.i.t('voice.err.offline'));
+      }
+    } finally {
+      this.joining = false;
+    }
+  }
+
+  /** Nút "Vào lại" sau khi tải lại trang. */
+  rejoin(): Promise<void> {
+    const ch = this.rejoinChannel();
+    return ch ? this.join(ch) : Promise.resolve();
+  }
+
+  leave(): void {
+    if (this.channelId() && this.phase() !== 'replaced') this.signaling.send({ type: 'voice-leave' });
+    this.resetPeers();
+    this.shutdownMedia();
+    this.channelId.set(null);
+    if (this.phase() !== 'replaced') this.phase.set('idle');
+    sessionStorage.removeItem(CHANNEL_KEY);
+    this.rejoinChannel.set(null);
+  }
+
+  dismissNotice(): void {
+    this.notice.set(null);
+  }
+
+  setUserVolume(user: string, v: number): void {
+    this.cfg.setVolume(user, v);
+    this.out?.setVolume(user, this.cfg.volumeOf(user));
+  }
+
+  private failJoin(text: string): void {
+    this.notice.set({ kind: 'error', text });
+    this.leave();
+  }
+
+  // ---------- Âm thanh ----------
+
+  private ensureAudio(): void {
+    if (this.out) {
+      this.out.resume();
+      return;
+    }
+    this.out = new AudioOut();
+    this.out.setDeafened(this.controls.deafened());
+    void this.out.setOutput(this.cfg.settings().outputDeviceId);
+    this.mic = new MicEngine(this.cfg, this.out.ctx, () => void this.onMicEnded());
+    this.mic.setOff(this.controls.micOff());
+    this.mic.listen();
+    const s = this.cfg.settings();
+    this.micKeyApplied = `${s.inputDeviceId}|${s.aec}|${s.ns}|${s.agc}`;
+  }
+
+  private async ensureMic(): Promise<void> {
+    if (!this.mic || this.mic.track) return;
+    try {
+      const { fellBack } = await this.mic.acquire();
+      this.receiveOnly.set(false);
+      if (fellBack) this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micFallback') });
+    } catch (e) {
+      // Từ chối quyền / không có mic: vẫn vào kênh để NGHE (receive-only).
+      this.receiveOnly.set(true);
+      const name = e instanceof DOMException ? e.name : '';
+      const key = name === 'NotAllowedError' || name === 'SecurityError' ? 'voice.warn.micDenied' : name === 'NotFoundError' ? 'voice.warn.micNone' : 'voice.warn.micError';
+      this.notice.set({ kind: 'warn', text: this.i.t(key) });
+    }
+  }
+
+  private async swapMic(): Promise<void> {
+    if (!this.mic || this.phase() === 'idle') return;
+    try {
+      const { fellBack } = await this.mic.reacquire();
+      this.receiveOnly.set(false);
+      if (fellBack) this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micFallback') });
+      await Promise.all([...this.peers.values()].map((p) => p.replaceMic(this.mic!.track)));
+    } catch (e) {
+      console.warn('Đổi mic lỗi, giữ mic cũ', e);
+      this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micError') });
+    }
+  }
+
+  /** Rút mic USB: track `ended`. Mở lại với thiết bị còn lại (mặc định). */
+  private async onMicEnded(): Promise<void> {
+    this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micLost') });
+    await this.swapMic();
+  }
+
+  private async checkOutputStillThere(): Promise<void> {
+    const id = this.cfg.settings().outputDeviceId;
+    if (!id || !this.out) return;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === id)) {
+      this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.outLost') });
+      void this.out.setOutput('');
+    }
+  }
+
+  private shutdownMedia(): void {
+    clearInterval(this.speakTimer);
+    clearInterval(this.pingTimer);
+    this.speakTimer = this.pingTimer = undefined;
+    this.mic?.dispose(); // tắt mic thật: đèn mic của Chrome phải tắt
+    this.mic = null;
+    this.out?.close();
+    this.out = null;
+    this.speaking.set(new Set());
+    this.lastSpoke.clear();
+    this.pingMs.set(null);
+    this.transmitting.set(false);
+    this.receiveOnly.set(false);
+  }
+
+  private onReplaced(): void {
+    this.resetPeers();
+    this.shutdownMedia();
+    this.channelId.set(null);
+    this.phase.set('replaced');
+    sessionStorage.removeItem(CHANNEL_KEY);
+    this.rejoinChannel.set(null);
+  }
+
+  // ---------- Tin từ server ----------
+
+  private onMessage(m: ServerMessage): void {
+    switch (m.type) {
+      case 'voice-servers':
+        this.servers.set(m.servers);
+        break;
+      case 'voice-joined':
+        if (m.channel === this.channelId()) this.onJoined(m);
+        break;
+      case 'voice-member-joined':
+        if (m.channel === this.channelId()) this.onMemberJoined(m);
+        break;
+      case 'voice-member-left':
+        if (m.channel === this.channelId()) this.dropPeer(m.username, true);
+        break;
+      case 'voice-state':
+        // Server cũng đẩy voice-servers; vá ngay để biểu tượng đổi không đợi.
+        this.servers.update((list) =>
+          list.map((s) => ({ ...s, channels: s.channels.map((c) => (c.id !== this.channelId() ? c : { ...c, members: c.members.map((x) => (x.username === m.username ? { ...x, muted: m.muted, deafened: m.deafened } : x)) })) })),
+        );
+        break;
+      case 'offer':
+        this.onOffer(m.from, m.data);
+        break;
+      case 'answer':
+        this.onAnswer(m.from, m.data);
+        break;
+      case 'ice-candidate':
+        this.onCandidate(m.from, m.data);
+        break;
+      case 'error':
+        this.onError(m.code, m.message);
+        break;
+    }
+  }
+
+  private onJoined(m: VoiceJoinedMessage): void {
+    this.iceServers = m.iceServers?.length ? m.iceServers : DEFAULT_ICE_SERVERS;
+    this.phase.set('joined');
+    this.sendState();
+    this.startLoops();
+    const listed = new Set(m.members.map((x) => x.username));
+    for (const member of m.members) {
+      this.clearOrphan(member.username);
+      const cur = this.peers.get(member.username);
+      // Nối lại sau khi rớt signaling: peer đang chạy tốt thì GIỮ NGUYÊN (âm thanh không bị ngắt).
+      if (cur && !cur.isClosed && cur.status === 'connected') continue;
+      this.offerTo(member.username);
+    }
+    // Có peer mà server không còn liệt kê (server vừa restart, người đó chưa kịp vào lại): đừng đóng ngay,
+    // chờ hết thời gian ân hạn của server. Nếu họ vào lại, voice-member-joined sẽ xoá hẹn giờ này.
+    for (const user of this.peers.keys()) {
+      if (!listed.has(user) && !this.orphans.has(user)) {
+        this.orphans.set(
+          user,
+          setTimeout(() => this.dropPeer(user, true), ORPHAN_GRACE_MS),
+        );
+      }
+    }
+  }
+
+  private onMemberJoined(m: VoiceMember): void {
+    this.clearOrphan(m.username);
+    // connected=false: họ vào MỚI (không còn peer nào, gen của họ bắt đầu lại từ 1) → bỏ peer cũ và quên gen
+    // để offer sắp tới không bị coi là cũ. connected=true: họ nối lại signaling, peer cũ có thể vẫn tốt → giữ.
+    if (!m.connected) this.dropPeer(m.username, true);
+    // Không làm gì thêm: CHỜ offer của họ.
+  }
+
+  private onError(code: string, message: string): void {
+    switch (code) {
+      case 'CHANNEL_FULL':
+      case 'CHANNEL_NOT_FOUND':
+        this.failJoin(this.i.error(code, message));
+        break;
+      case 'NOT_IN_CHANNEL': {
+        // Server không nhớ mình trong kênh (vd restart): vào lại không cần dựng lại peer. Chặn lặp bằng khoảng nghỉ.
+        const ch = this.channelId();
+        const now = Date.now();
+        if (ch && this.phase() === 'joined' && now - this.lastRejoinNudge > 3_000) {
+          this.lastRejoinNudge = now;
+          this.signaling.send({ type: 'voice-join', channel: ch, connected: true });
+        }
+        break;
+      }
+      default:
+        break; // NO_TARGET (người đó vừa thoát), AUTH_REQUIRED (Shell xử lý): bỏ qua
+    }
+  }
+
+  // ---------- Peer ----------
+
+  private createPeer(user: string, gen: number, weOffered: boolean): VoicePeer {
+    this.peers.get(user)?.close(); // không bao giờ để hai peer sống cho một người
+    this.out?.detach(user);
+    const peer = new VoicePeer(user, gen, weOffered, this.iceServers, this.host);
+    this.peers.set(user, peer);
+    this.lastGen.set(user, Math.max(this.lastGen.get(user) ?? 0, gen));
+    this.peerStatus.update((s) => ({ ...s, [user]: 'connecting' }));
+    return peer;
+  }
+
+  private offerTo(user: string): void {
+    const gen = (this.lastGen.get(user) ?? 0) + 1;
+    const peer = this.createPeer(user, gen, true);
+    peer.offer().catch((e) => console.warn('offer lỗi', e));
+  }
+
+  /** Bên gọi hết cách chữa tại chỗ: bỏ peer, dựng peer mới gen+1 (có giới hạn số lần). */
+  private rebuild(user: string, peer: VoicePeer): void {
+    if (this.peers.get(user) !== peer) return;
+    const n = (this.rebuilds.get(user) ?? 0) + 1;
+    if (n > MAX_REBUILDS) {
+      peer.close();
+      this.peerStatus.update((s) => ({ ...s, [user]: 'failed' }));
+      return;
+    }
+    this.rebuilds.set(user, n);
+    this.peerStatus.update((s) => ({ ...s, [user]: 'reconnecting' }));
+    this.offerTo(user);
+    this.peerStatus.update((s) => ({ ...s, [user]: 'reconnecting' }));
+  }
+
+  private dropPeer(user: string, forgetGen: boolean): void {
+    this.clearOrphan(user);
+    this.peers.get(user)?.close();
+    this.peers.delete(user);
+    this.out?.detach(user);
+    this.rebuilds.delete(user);
+    if (forgetGen) this.lastGen.delete(user);
+    this.peerStatus.update((s) => {
+      const { [user]: _gone, ...rest } = s;
+      return rest;
+    });
+  }
+
+  private resetPeers(): void {
+    for (const user of [...this.peers.keys()]) this.dropPeer(user, true);
+    for (const t of this.orphans.values()) clearTimeout(t);
+    this.orphans.clear();
+    this.lastGen.clear();
+    this.rebuilds.clear();
+  }
+
+  private clearOrphan(user: string): void {
+    const t = this.orphans.get(user);
+    if (t) clearTimeout(t);
+    this.orphans.delete(user);
+  }
+
+  // ---------- Signaling giữa hai thành viên ----------
+
+  private onOffer(from: string, d: SignalDescription): void {
+    if (!this.accepts(d)) return;
+    const cur = this.peers.get(from);
+    if (cur && !cur.isClosed) {
+      // ICE restart của bên gọi: cùng gen, trả lời trên peer hiện có.
+      if (d.gen === cur.gen && d.iceRestart && !cur.weOffered) {
+        cur.acceptOffer(d).catch((e) => console.warn('answer (ICE restart) lỗi', e));
+        return;
+      }
+      if (d.gen <= cur.gen) return; // offer cũ hoặc lặp
+    }
+    // Chưa có peer, hoặc gen MỚI hơn: đóng cái cũ rồi trả lời trên peer mới.
+    this.clearOrphan(from);
+    const peer = this.createPeer(from, d.gen, false);
+    peer.acceptOffer(d).catch((e) => console.warn('answer lỗi', e));
+  }
+
+  private onAnswer(from: string, d: SignalDescription): void {
+    const p = this.peers.get(from);
+    if (!this.accepts(d) || !p || p.gen !== d.gen) return; // answer của kết nối đã bỏ
+    p.acceptAnswer(d).catch((e) => console.warn('apply answer lỗi', e));
+  }
+
+  private onCandidate(from: string, d: SignalCandidate): void {
+    const p = this.peers.get(from);
+    if (!this.accepts(d) || !p || p.gen !== d.gen) return;
+    void p.acceptCandidate(d);
+  }
+
+  /** Bỏ tin của kết nối khác (Go Live sau này dùng data.pc khác) và tin khi không ở trong kênh. */
+  private accepts(d: { pc?: string }): boolean {
+    return !!this.channelId() && (d.pc === undefined || d.pc === VOICE_PC);
+  }
+
+  private sendState(): void {
+    this.signaling.send({ type: 'voice-state', muted: this.controls.micMuted(), deafened: this.controls.deafened() });
+  }
+
+  // ---------- Đo: vòng sáng nói + ping ----------
+
+  private startLoops(): void {
+    if (!this.speakTimer) this.speakTimer = setInterval(() => this.pollSpeaking(), SPEAK_POLL_MS);
+    if (!this.pingTimer) this.pingTimer = setInterval(() => void this.pollPing(), PING_POLL_MS);
+  }
+
+  private pollSpeaking(): void {
+    const now = performance.now();
+    const next = new Set<string>();
+    const me = this.auth.user();
+    if (me && this.mic?.speaking()) next.add(me);
+    this.transmitting.set(this.mic?.transmitting() ?? false);
+    for (const [user, peer] of this.peers) {
+      const level = peer.remoteLevel();
+      if (level != null && level > REMOTE_SPEAK_LEVEL) this.lastSpoke.set(user, now);
+      if (now - (this.lastSpoke.get(user) ?? -Infinity) < SPEAK_HOLD_MS) next.add(user);
+    }
+    const cur = this.speaking();
+    if (next.size !== cur.size || [...next].some((u) => !cur.has(u))) this.speaking.set(next);
+  }
+
+  private async pollPing(): Promise<void> {
+    const rtts = await Promise.all([...this.peers.values()].filter((p) => p.status === 'connected').map((p) => p.rttMs().catch(() => null)));
+    const ok = rtts.filter((x): x is number => x != null);
+    this.pingMs.set(ok.length ? Math.round(ok.reduce((a, b) => a + b, 0) / ok.length) : null);
+  }
+}
