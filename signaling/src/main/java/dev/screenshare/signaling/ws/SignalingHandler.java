@@ -7,6 +7,7 @@ import dev.screenshare.signaling.room.Room;
 import dev.screenshare.signaling.room.RoomRegistry;
 import dev.screenshare.signaling.room.RoomRegistry.JoinResult;
 import dev.screenshare.signaling.room.RoomRegistry.ResumeResult;
+import dev.screenshare.signaling.voice.VoiceHandler;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.concurrent.Executors;
@@ -66,6 +67,7 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     private final RoomRegistry rooms;
     private final IceServerProvider ice;
+    private final VoiceHandler voice;
     private final PasswordGate shareGate;
     private final PasswordGate viewGate;
     /** Mọi kết nối đang mở, để quét định kỳ tìm kết nối chết lặng. */
@@ -84,11 +86,12 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     public SignalingHandler(RoomRegistry rooms, IceServerProvider ice,
             @Qualifier("shareGate") PasswordGate shareGate, @Qualifier("viewGate") PasswordGate viewGate,
-            ObjectMapper json, SignalingProperties props,
+            ObjectMapper json, SignalingProperties props, VoiceHandler voice,
             @Value("${signaling.room-grace:60s}") Duration roomGrace) {
         this.roomGrace = roomGrace;
         this.rooms = rooms;
         this.ice = ice;
+        this.voice = voice;
         this.shareGate = shareGate;
         this.viewGate = viewGate;
         this.json = json;
@@ -97,8 +100,10 @@ public class SignalingHandler extends TextWebSocketHandler {
     }
 
     /** Tin client gửi lên. Field nào không dùng thì null. */
-    record Incoming(String type, String code, String viewerId, String to, String password, String ownerToken,
-            Boolean connected, Boolean mobile, JsonNode data) {}
+    public record Incoming(String type, String code, String viewerId, String to, String password, String ownerToken,
+            Boolean connected, Boolean mobile, JsonNode data,
+            // Voice (docs/VOICE.md §7): kênh, người stream, tên hiển thị. Danh tính KHÔNG lấy từ tin, chỉ từ cookie.
+            String channel, String streamer, String displayName) {}
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
@@ -150,7 +155,15 @@ public class SignalingHandler extends TextWebSocketHandler {
             case "offer", "answer", "ice-candidate" -> relay(session, msg);
             case "stream-started" -> setStreamState(session, Room.State.LIVE, "stream-started");
             case "stream-stopped" -> setStreamState(session, Room.State.WAITING, "stream-stopped");
-            default -> sendError(session, "UNKNOWN_TYPE", "Không hỗ trợ type này");
+            // Mọi tin voice-* do VoiceHandler lo (kiểm tra đăng nhập nằm ở đó).
+            default -> {
+                if (msg.type().startsWith("voice-")) {
+                    Map<String, Object> reply = voice.handle(session, msg);
+                    if (reply != null) send(session, reply);
+                } else {
+                    sendError(session, "UNKNOWN_TYPE", "Không hỗ trợ type này");
+                }
+            }
         }
     }
 
@@ -488,7 +501,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     }
 
     /** IP là dữ liệu cá nhân → log chỉ giữ nửa đầu, đủ để phân biệt "cùng một người hay người lạ". */
-    static String maskIp(String ip) {
+    public static String maskIp(String ip) {
         if (ip == null) return "unknown";
         if (ip.contains(".")) {
             String[] p = ip.split("\\.");

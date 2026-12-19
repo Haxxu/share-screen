@@ -1,0 +1,45 @@
+import { Component, inject, input, output } from '@angular/core';
+import { I18n } from '../../i18n/i18n.service';
+import { Avatar } from '../avatar/avatar';
+import { VoiceServerInfo } from '../voice-protocol';
+
+/** Cột giữa: tên server, nhóm kênh đàm thoại (kèm người trong kênh), và UserPanel ở đáy (ng-content). */
+@Component({
+  selector: 'app-channel-sidebar',
+  imports: [Avatar],
+  template: `
+    <header>{{ server()?.name }}</header>
+    <div class="list">
+      <div class="group">{{ i.t('voice.channels') }}</div>
+      @for (c of server()?.channels ?? []; track c.id) {
+        <button class="chan" [class.on]="c.id === channelId()" (click)="select.emit(c.id)">
+          <span class="ico">🔊</span> {{ c.name }}
+        </button>
+        @for (m of c.members; track m.username) {
+          <div class="member" [class.dim]="!m.connected">
+            <app-avatar [username]="m.username" [size]="24" [muted]="m.muted" [deafened]="m.deafened" />
+            <span>{{ m.username }}</span>
+          </div>
+        }
+      }
+    </div>
+    <ng-content />
+  `,
+  styles: `
+    :host { display: flex; flex-direction: column; background: #2b2d31; min-height: 0; }
+    header { padding: 14px 16px; font-weight: 700; border-bottom: 1px solid #1e1f22; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2); }
+    .list { flex: 1; overflow-y: auto; padding: 8px; }
+    .group { font-size: 12px; font-weight: 700; color: #949ba4; padding: 12px 8px 4px; }
+    .chan { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; color: #949ba4; padding: 6px 8px; font-size: 15px; }
+    .chan:hover { background: #35373c; color: #dbdee1; }
+    .chan.on { background: #404249; color: #fff; }
+    .member { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 32px; color: #b5bac1; font-size: 14px; }
+    .member.dim { opacity: 0.5; }
+  `,
+})
+export class ChannelSidebar {
+  protected readonly i = inject(I18n);
+  readonly server = input<VoiceServerInfo>();
+  readonly channelId = input<string | null>(null);
+  readonly select = output<string>();
+}

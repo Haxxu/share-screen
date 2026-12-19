@@ -1,5 +1,6 @@
 import { Injectable, OnDestroy, signal } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
+import type { VoiceServerMessage } from '../voice/voice-protocol';
 
 /** Tin server gửi xuống (DESIGN §5). */
 export type ServerMessage =
@@ -10,6 +11,7 @@ export type ServerMessage =
   | { type: 'offer' | 'answer'; from: string; data: SignalDescription }
   | { type: 'ice-candidate'; from: string; data: SignalCandidate }
   | { type: 'stream-started' | 'stream-stopped' | 'room-closed' }
+  | VoiceServerMessage
   | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 

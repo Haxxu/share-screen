@@ -1,0 +1,40 @@
+import { Component, inject, signal } from '@angular/core';
+import { AuthService } from '../../auth/auth.service';
+import { I18n } from '../../i18n/i18n.service';
+import { Avatar } from '../avatar/avatar';
+import { SettingsDialog } from '../settings/settings-dialog';
+import { VoiceControlsService } from '../voice-controls.service';
+
+/** Đáy sidebar: avatar + tên, nút mic, tai nghe, cài đặt. Trạng thái nằm ở VoiceControlsService. */
+@Component({
+  selector: 'app-user-panel',
+  imports: [Avatar, SettingsDialog],
+  template: `
+    <app-avatar [username]="name()" [size]="32" [muted]="c.micMuted()" [deafened]="c.deafened()" />
+    <span class="name">{{ name() }}</span>
+    <button class="ib" [class.off]="c.micOff()" (click)="c.toggleMute()" [title]="i.t(c.micOff() ? 'panel.muteOff' : 'panel.muteOn')" [attr.aria-label]="i.t(c.micOff() ? 'panel.muteOff' : 'panel.muteOn')" [attr.aria-pressed]="c.micOff()">🎙</button>
+    <button class="ib" [class.off]="c.deafened()" (click)="c.toggleDeafen()" [title]="i.t(c.deafened() ? 'panel.deafenOff' : 'panel.deafenOn')" [attr.aria-label]="i.t(c.deafened() ? 'panel.deafenOff' : 'panel.deafenOn')" [attr.aria-pressed]="c.deafened()">🎧</button>
+    <button class="ib" (click)="settingsOpen.set(true)" [title]="i.t('panel.settings')" [attr.aria-label]="i.t('panel.settings')">⚙</button>
+    @if (settingsOpen()) {
+      <app-settings-dialog (closed)="settingsOpen.set(false)" />
+    }
+  `,
+  styles: `
+    :host { display: flex; align-items: center; gap: 4px; padding: 8px; background: #232428; }
+    .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; margin-left: 4px; }
+    .ib { position: relative; width: 32px; height: 32px; padding: 0; background: transparent; font-size: 17px; color: #b5bac1; }
+    .ib:hover { background: #35373c; }
+    /* Gạch chéo đỏ khi tắt */
+    .ib.off { color: #ed4245; }
+    .ib.off::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; background: #ed4245; transform: rotate(-45deg); }
+  `,
+})
+export class UserPanel {
+  protected readonly i = inject(I18n);
+  protected readonly c = inject(VoiceControlsService);
+  private readonly auth = inject(AuthService);
+  protected readonly settingsOpen = signal(false);
+  protected name(): string {
+    return this.auth.user() ?? '?';
+  }
+}

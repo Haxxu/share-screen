@@ -21,8 +21,8 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - [ ] Giai đoạn 6: Chịu lỗi khi rớt mạng. **Code xong, tự phá đã pass:** tắt server khi đang xem (video không đứt, phòng tạo lại đúng mã), F5 trang Share (giữ phòng + link), ICE restart, P2P chết hẳn → viewer tự nối lại trong ~20 s. Còn: thử thật với rút dây mạng / đổi Wi-Fi, ghi JOURNAL
 
 **Voice channel** (design: [VOICE.md](VOICE.md), chưa bắt đầu)
-- [ ] Giai đoạn V0: Spike: echo, khử ồn, echo âm thanh hệ thống khi share, độ trễ miệng tới tai
-- [ ] Giai đoạn V1a: Đăng nhập (tài khoản trong config, cookie có chữ ký) + khung giao diện kiểu Discord, chưa có âm thanh
+- [ ] Giai đoạn V0: Spike: echo, khử ồn, echo âm thanh hệ thống khi share, độ trễ miệng tới tai. **Đã có trang** (`/spike/voice`); 4 phép đo cần bạn làm (hai máy, nghe bằng tai)
+- [ ] Giai đoạn V1a: Đăng nhập (tài khoản trong config, cookie có chữ ký) + khung giao diện kiểu Discord, chưa có âm thanh. **Code xong:** 60 test server pass, đã thử đăng nhập → khung giao diện trên trình duyệt ở port test. Còn: tạo tài khoản thật bằng `scripts/add-user.ps1`, bạn bè đăng nhập qua tunnel
 - [ ] Giai đoạn V1b: Voice 1-1 trong khung giao diện: mute/deafen/ngắt kết nối, chọn thiết bị, AEC/NS/AGC, thử mic, viền đang nói
 - [ ] Giai đoạn V2: Tối đa 5 người: mesh, người mới offer, danh sách thành viên cập nhật trực tiếp, volume từng người, Voice Activity / Push to Talk
 - [ ] Giai đoạn V3: Voice tự hồi phục: thời gian chờ, vào lại, ICE restart theo cặp, restart server
@@ -113,7 +113,7 @@ Design, protocol và quyết định VD1–VD18: [VOICE.md](VOICE.md). Luật nh
   - Khử ồn: noise floor (dBFS từ `AnalyserNode`) khi chỉ gõ phím và khi quạt chạy, NS bật so với tắt. Ra số dB.
   - Echo âm thanh hệ thống: tab A vừa nghe B vừa share cả màn hình kèm system audio. Thử `restrictOwnAudio: true` và `suppressLocalAudioPlayback: true`, xem `track.getSettings()`, nghe ở B. Có/không + version Chrome.
   - Độ trễ: RTT/2 + `jitterBufferDelay / jitterBufferEmittedCount` + ~50 ms, so với 200 ms.
-- **Review gì:** viewer phải dùng lại transceiver sẵn có; dùng `addTrack` sẽ sinh transceiver thứ hai và phải renegotiate.
+- **Review gì:** viewer gắn mic vào transceiver sẵn có một cách tường minh; gọi `addTrack` trước `setRemoteDescription` sẽ sinh transceiver thứ hai và phải renegotiate.
 - **Học sâu:** constraint của `getUserMedia`, AEC/NS/AGC, Opus, jitter buffer, transceiver và `direction`, autoplay policy của Chrome.
 - **Tự phá:** mở loa hết cỡ; gõ phím trong lúc nói; một bên dùng 4G phát Wi-Fi; để tab chạy nền 5 phút.
 - **Xong khi:** có 4 dòng trong `measurements.md`, mỗi rủi ro một dòng, có số hoặc có/không rõ ràng, và mỗi kết quả trượt dẫn tới một quyết định (NS không đủ → RNNoise; echo khi dùng loa ngoài → bắt buộc tai nghe + cảnh báo; `restrictOwnAudio` không chạy → V4 dùng share tab hoặc `setSinkId` ra thiết bị khác; trễ > 200 ms → xem lại TURN và jitter buffer).

@@ -241,6 +241,16 @@ if (-not $hasPassword) {
     Write-Warn 'Set signaling.share-password in signaling\secrets.properties (see secrets.properties.example).'
 }
 
+# Cảnh báo voice: cookie đăng nhập gắn với tên miền, Quick Tunnel đổi tên miền mỗi lần chạy → đăng nhập hỏng.
+# Có tài khoản voice mà chưa có signaling.public-url (named tunnel) thì nhắc ngay thay vì để người dùng tự dò lỗi.
+$hasVoiceUsers = (Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^\s*voice\.users\.' -Quiet)
+$hasPublicUrl = $PublicUrl -or
+    ((Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^\s*signaling\.public-url\s*=\s*\S' -Quiet))
+if ($hasVoiceUsers -and -not $hasPublicUrl) {
+    Write-Warn 'Voice accounts exist but signaling.public-url is not set: voice login needs a stable domain (named tunnel).'
+    Write-Warn 'Set signaling.public-url and add that domain to signaling.allowed-origins (see secrets.properties.example).'
+}
+
 # ------------------------------------------------------------------ build nếu cần
 function Get-NewestSourceTime {
     $paths = @('web\src', 'web\package.json', 'web\angular.json', 'signaling\src', 'signaling\pom.xml') |

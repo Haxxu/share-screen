@@ -20,8 +20,8 @@ Scope per version (MVP / V2 / Later): see [DESIGN.md §0](DESIGN.md).
 - [x] Stage 6: Survive network failures: reconnect with backoff + jitter, ICE restart, room grace period, room re-created after server restart
 
 **Voice channels** (design: [VOICE.md](VOICE.md), not started)
-- [ ] Stage V0: Spike: echo, noise suppression, system-audio echo while sharing, mouth-to-ear latency
-- [ ] Stage V1a: Login (accounts in config, signed cookie) + Discord-like UI shell, no audio yet
+- [ ] Stage V0: Spike: echo, noise suppression, system-audio echo while sharing, mouth-to-ear latency. **Page built** (`/spike/voice`); the 4 measurements need you (two machines, ears)
+- [ ] Stage V1a: Login (accounts in config, signed cookie) + Discord-like UI shell, no audio yet. **Code done:** 60 server tests pass, login → shell checked in the browser on a test port. Still open: real accounts with `scripts/add-user.ps1`, a friend logging in through the tunnel
 - [ ] Stage V1b: 1-to-1 voice in the shell: mute/deafen/disconnect, device selection, AEC/NS/AGC, mic test, speaking ring
 - [ ] Stage V2: Up to 5 people: mesh, newcomer offers, live member lists, per-user volume, Voice Activity / Push to Talk
 - [ ] Stage V3: Self-healing voice: grace period, rejoin, ICE restart per pair, server restart
@@ -110,7 +110,7 @@ Design, protocol and decisions VD1–VD18: [VOICE.md](VOICE.md). Same rule as be
   - Noise suppression: noise floor (dBFS from an `AnalyserNode`) while only typing and with fans running, NS on vs off. A number in dB.
   - System-audio echo: tab A listens to B while sharing the entire screen with system audio. Try `restrictOwnAudio: true` and `suppressLocalAudioPlayback: true`, check `track.getSettings()`, listen on B. Yes/no + Chrome version.
   - Latency: RTT/2 + `jitterBufferDelay / jitterBufferEmittedCount` + ~50 ms, against 200 ms.
-- **Review:** the viewer must reuse the existing transceiver; `addTrack` would create a second transceiver and need renegotiation.
+- **Review:** the viewer attaches its mic to the existing transceiver explicitly; an `addTrack` called before `setRemoteDescription` would create a second transceiver and need renegotiation.
 - **Learn:** `getUserMedia` constraints, AEC/NS/AGC, Opus, jitter buffer, transceivers and `direction`, Chrome's autoplay policy.
 - **Break it:** speakers at full volume; type on the keyboard while talking; one side on a 4G hotspot; leave the tab in the background for 5 minutes.
 - **Done when:** 4 lines in `measurements.md`, one per risk, each with a number or a clear yes/no, and each failed result mapped to a decision (NS not enough → RNNoise; echo on speakers → headphones required + warning; `restrictOwnAudio` not working → V4 uses tab sharing or `setSinkId` to another device; latency > 200 ms → check TURN and the jitter buffer).
