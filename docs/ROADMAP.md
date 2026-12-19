@@ -19,7 +19,7 @@ Scope per version (MVP / V2 / Later): see [DESIGN.md §0](DESIGN.md).
 - [x] Stage 5: Packaging and security: one-click `start.bat` (Job Object), server bound to 127.0.0.1, sharer password
 - [x] Stage 6: Survive network failures: reconnect with backoff + jitter, ICE restart, room grace period, room re-created after server restart
 
-**Voice channels** (design: [VOICE.md](VOICE.md), not started)
+**Voice channels** (design: [VOICE.md](VOICE.md), all stages coded on branch `feature/voice`; real-world tests pending)
 - [ ] Stage V0: Spike: echo, noise suppression, system-audio echo while sharing, mouth-to-ear latency. **Page built** (`/spike/voice`); the 4 measurements need you (two machines, ears)
 - [ ] Stage V1a: Login (accounts in config, signed cookie) + Discord-like UI shell, no audio yet. **Code done:** 60 server tests pass, login → shell checked in the browser on a test port. Still open: real accounts with `scripts/add-user.ps1`, a friend logging in through the tunnel
 - [ ] Stage V1b: 1-to-1 voice in the shell: mute/deafen/disconnect, device selection, AEC/NS/AGC, mic test, speaking ring. **Code done, checked with 2 silent browser tabs** (fake mic, audio output blocked): P2P connected, audio both ways, speaking rings, mute badge, Disconnect stops the mic. Still open: a real call over the internet
@@ -27,7 +27,7 @@ Scope per version (MVP / V2 / Later): see [DESIGN.md §0](DESIGN.md).
 - [ ] Stage V3: Self-healing voice: grace period, rejoin, ICE restart per pair, server restart. **Code done:** server restart mid-call kept the same peer connection and both rejoined on their own; reload within the grace period reconnected. Still open: cable unplug / Wi-Fi→4G
 - Bugs found only by running it: VA never opened the mic (meter track cloned while disabled) · stale UI after every deploy (`index.html` answered 304 because all builds are dated 1980; also on `main`) · a reloaded tab was ignored by the others (server now forwards the client's `connected` flag)
 - [ ] Stage V4: Go Live like Discord: any member, LIVE badge, opt-in Watch Stream, several streamers, watcher cap. **Code done:** 96 server tests (cap race: 6 watchers for 3 seats × 50 rounds). Checked in 2 tabs with a fake canvas screen: Go Live dialog with preview, watcher received 1280×720 @ 30 fps inside the voice page while the voice connection stayed up, Stop streaming ended the capture track and sent the watcher back to the grid; guest `/share` → `/view` still works after the shared-code extraction. Still open: real screens, GPU encode count with 3 watchers, friends' upload
-- [ ] Stage V5: Polish: editable display names, member counts, chimes, shortcuts, per-peer stats, Kick
+- [ ] Stage V5: Polish: editable display names, member counts, chimes, shortcuts, per-peer stats, Kick. **Code done:** 104 server tests (profile file: atomic write, corrupt-file fallback, concurrent writers). Checked in 2 tabs: a display name changed in one tab appeared in the other, channel member count, admin Kick with confirm step (`voice.admins`). Still open: chimes and Ctrl+Shift+M / Ctrl+Shift+D by ear and in real Chrome, the stats panel with real network numbers
 
 **Still open:** real-world tests (unplugging the cable, switching Wi-Fi), packet loss simulation with clumsy, confirming hardware encoding, the learning journal.
 

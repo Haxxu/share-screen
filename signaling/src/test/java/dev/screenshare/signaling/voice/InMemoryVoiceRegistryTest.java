@@ -25,7 +25,7 @@ class InMemoryVoiceRegistryTest {
 
     private static VoiceProperties props(int max, VoiceProperties.Server... servers) {
         return new VoiceProperties(Map.of(), null, Duration.ofDays(1), true, max, 3, Duration.ofSeconds(20),
-                List.of(servers));
+                List.of(servers), null, null);
     }
 
     private static VoiceProperties.Server server(String id, String... channels) {

@@ -225,7 +225,7 @@ Component Angular thuần và CSS grid, theme tối gần giống Discord. Chưa
 | Method & path | Body / phản hồi | Ghi chú |
 |---|---|---|
 | `POST /api/login` | `{username, password}` → 204 + `Set-Cookie`, hoặc 401 / 429 | Rate limit theo IP. Sai username hay sai password đều trả cùng một lỗi |
-| `GET /api/me` | → `{username}` hoặc 401 | Route guard |
+| `GET /api/me` | → `{username, displayName, admin}` hoặc 401 | Route guard. `displayName` là null khi chưa đặt (V5); `admin` lấy từ `voice.admins` |
 | `POST /api/logout` | → 204, xoá cookie | |
 | `PUT /api/me/display-name` | `{displayName}` → 204, hoặc 400 | V5. 1–32 ký tự, không ký tự điều khiển; mọi người nhận `voice-servers` mới |
 
@@ -251,6 +251,8 @@ Mọi tin đi qua `/ws` hiện có, cùng luật (JSON, tối đa 64 KB, kiểm 
 | `voice-stream-unwatch` | C → B | `streamer` | V4. Người stream nhận `voice-stream-watcher-left` và đóng kết nối đó |
 | `voice-stream-watcher-joined` / `voice-stream-watcher-left` | B → người stream | `username` | V4. **Người stream gửi offer** cho người xem mới (ai sở hữu track thì offer, như D8) |
 | `voice-stream-ended` | B → người xem | `streamer` | V4. Quay lại lưới avatar |
+| `voice-kick` | C → B | `username` | V5. Chỉ admin (`voice.admins`), cùng channel → `FORBIDDEN` / `NO_TARGET`. Đưa người đó ra như `voice-leave` (dọn cả stream) |
+| `voice-kicked` | B → người bị kick | `by` | V5. WebSocket vẫn mở; client dừng voice và stream, được vào lại (kick, không phải ban) |
 | `offer` / `answer` / `ice-candidate` | C → B: `to`, `data` | Tới nơi thành `from`, `data` | Cùng type với share màn hình. Trong channel, `to`/`from` là username. `data.gen` theo từng cặp, `data.pc` = `voice` hoặc `stream:<streamer>` để client chuyển tin tới đúng peer connection (VD6) |
 | `error` | B → C | `code` | Mã mới: `AUTH_REQUIRED`, `CHANNEL_NOT_FOUND`, `CHANNEL_FULL`, `NOT_IN_CHANNEL`, `NOT_LIVE`, `STREAM_FULL` |
 
@@ -342,6 +344,7 @@ Kết nối voice giữa Alice và Carol không bị đụng tới suốt quá t
 | VD15 | **Input mode giống Discord: Voice Activity (mặc định) hoặc Push to Talk, cả hai bằng cách đổi `track.enabled`** | Luôn mở mic · chặn bằng một node Web Audio trên đường gửi | Cùng cơ chế với mute (VD7): tức thì, không renegotiate, im lặng thì không gửi gì. Trade-off: Voice Activity có thể cắt mất âm đầu tiên (không nhìn trước được), nên ngưỡng mặc định thấp và có thời gian giữ. PTT chỉ chạy khi tab được focus: trình duyệt không đọc được phím của cửa sổ khác, app desktop của Discord làm được vì là app native |
 | VD16 | **Go Live nằm trong protocol voice** (`voice-stream-*`, là thành viên thì có quyền) | Dùng lại `Room` (mã phòng + password người xem) | Thành viên đã đăng nhập và ở cùng channel; thêm mã phòng và password thứ hai chỉ gây phiền và tạo thêm một nguồn sự thật. `Room`, `/share` và `/view` vẫn giữ cho khách không có tài khoản. Dùng chung code thu màn hình/chất lượng/stats/player, không dùng chung khái niệm phía server |
 | VD17 | **Tự chọn xem, tối đa 3 người xem mỗi stream** (`voice.max-stream-watchers`) | Mọi người trong channel tự động nhận mọi stream | Mỗi người xem tốn thêm một lần encode và upload của người stream (P2P, không SFU). Tự chọn xem nghĩa là không ai phải trả giá cho stream không ai xem, giống Discord. Con số giới hạn đến từ giới hạn encoder ở GĐ4 và sẽ đo lại ở V4; vượt quá → SFU + simulcast (Later) |
+| VD19 | **Chỉ admin khai trong config mới được kick** (`voice.admins`) | Ai cũng kick được · role lưu trong DB | Không có luật nào thì một người có thể kick người khác mãi; một danh sách nằm cùng file với tài khoản là đủ cho vài người bạn. Role đến cùng DB (§12) |
 | VD18 | **Tên hiển thị lưu phía server trong một file JSON nhỏ** (V5) | Chỉ trong config (người dùng không tự sửa được) · localStorage (người khác không thấy) · DB ngay bây giờ | Giống Discord, mỗi người tự sửa tên của mình và mọi người đều thấy. File JSON ghi atomic (ghi file tạm rồi rename) là cách lưu trữ nhỏ nhất mà chạy được; chuyển vào DB cùng chat. Rê chuột thấy username để chống giả danh; màu avatar vẫn theo username |
 
 ---

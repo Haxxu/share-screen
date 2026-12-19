@@ -20,7 +20,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - [ ] Giai đoạn 5: Đóng gói, chỉ bật khi dùng, bảo mật. **Xong:** `start.bat` một lệnh bật/tắt (Job Object), server chỉ nghe 127.0.0.1, sửa cache index.html, mật khẩu trang Share (backend, isEqual, khoá khi đoán). Còn: bạn đặt mật khẩu thật, ghi JOURNAL
 - [ ] Giai đoạn 6: Chịu lỗi khi rớt mạng. **Code xong, tự phá đã pass:** tắt server khi đang xem (video không đứt, phòng tạo lại đúng mã), F5 trang Share (giữ phòng + link), ICE restart, P2P chết hẳn → viewer tự nối lại trong ~20 s. Còn: thử thật với rút dây mạng / đổi Wi-Fi, ghi JOURNAL
 
-**Voice channel** (design: [VOICE.md](VOICE.md), chưa bắt đầu)
+**Voice channel** (design: [VOICE.md](VOICE.md), đã code đủ các giai đoạn trên branch `feature/voice`; còn chờ test thật)
 - [ ] Giai đoạn V0: Spike: echo, khử ồn, echo âm thanh hệ thống khi share, độ trễ miệng tới tai. **Đã có trang** (`/spike/voice`); 4 phép đo cần bạn làm (hai máy, nghe bằng tai)
 - [ ] Giai đoạn V1a: Đăng nhập (tài khoản trong config, cookie có chữ ký) + khung giao diện kiểu Discord, chưa có âm thanh. **Code xong:** 60 test server pass, đã thử đăng nhập → khung giao diện trên trình duyệt ở port test. Còn: tạo tài khoản thật bằng `scripts/add-user.ps1`, bạn bè đăng nhập qua tunnel
 - [ ] Giai đoạn V1b: Voice 1-1 trong khung giao diện: mute/deafen/ngắt kết nối, chọn thiết bị, AEC/NS/AGC, thử mic, viền đang nói. **Code xong, đã thử bằng 2 tab im lặng** (mic giả, chặn đường ra loa): P2P nối được, âm thanh hai chiều, viền đang nói, badge mute, Ngắt kết nối tắt mic. Còn: gọi thật qua internet
@@ -28,7 +28,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - [ ] Giai đoạn V3: Voice tự hồi phục: thời gian chờ, vào lại, ICE restart theo cặp, restart server. **Code xong:** restart server giữa cuộc gọi vẫn giữ nguyên peer connection, hai bên tự vào lại; F5 trong thời gian chờ nối lại được. Còn: rút dây mạng / Wi-Fi→4G
 - Lỗi chỉ lộ ra khi chạy thật: Voice Activity không bao giờ mở mic (track đo được clone lúc đang tắt) · giao diện cũ sau mỗi lần cập nhật (`index.html` trả 304 vì mọi bản build đều mang ngày 1980; `main` cũng dính) · tab vừa F5 bị người khác bỏ qua (server giờ chuyển đúng cờ `connected` của client)
 - [ ] Giai đoạn V4: Go Live giống Discord: ai cũng live được, badge LIVE, tự chọn Watch Stream, nhiều người live, giới hạn người xem. **Code xong:** 96 test server (race giới hạn: 6 người tranh 3 chỗ × 50 lần). Đã thử 2 tab với màn hình giả vẽ bằng canvas: hộp Go Live có preview, người xem nhận 1280×720 @ 30 fps ngay trong trang voice mà kết nối voice vẫn giữ, Dừng stream thì track quay màn hình kết thúc và người xem tự về lưới avatar; luồng khách `/share` → `/view` vẫn chạy sau khi tách code dùng chung. Còn: màn hình thật, số lần encode của card với 3 người xem, upload của bạn bè
-- [ ] Giai đoạn V5: Hoàn thiện: tên hiển thị tự sửa, số người mỗi kênh, tiếng báo, phím tắt, stats từng peer, Kick
+- [ ] Giai đoạn V5: Hoàn thiện: tên hiển thị tự sửa, số người mỗi kênh, tiếng báo, phím tắt, stats từng peer, Kick. **Code xong:** 104 test server (file profile: ghi atomic, file hỏng thì lùi về username, nhiều luồng ghi cùng lúc). Đã thử 2 tab: đổi tên hiển thị ở tab này thì tab kia thấy ngay, số người mỗi kênh, admin Kick có bước xác nhận (`voice.admins`). Còn: nghe thử tiếng báo, thử Ctrl+Shift+M / Ctrl+Shift+D trên Chrome thật, panel stats với số liệu mạng thật
 
 ---
 

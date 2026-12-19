@@ -1,4 +1,5 @@
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Component, HostListener, effect, inject, signal, untracked } from '@angular/core';
+import { AuthService } from '../../auth/auth.service';
 import { I18n } from '../../i18n/i18n.service';
 import { Avatar } from '../avatar/avatar';
 import { RosterEntry, VoiceService } from '../voice.service';
@@ -44,7 +45,7 @@ import { StreamView } from '../stream/stream-view';
             @for (m of voice.roster(); track m.username) {
               <div class="chip" [class.dim]="dim(m)">
                 <app-avatar [username]="m.username" [size]="36" [speaking]="m.speaking" [muted]="m.muted" [deafened]="m.deafened" />
-                <span>{{ m.username }}</span>
+                <span [title]="m.username">{{ voice.nameOf(m.username) }}</span>
                 @if (isLive(m)) {
                   <span class="mini-live">LIVE</span>
                   @if (!m.isMe && m.username !== streams.watching()) {
@@ -60,7 +61,7 @@ import { StreamView } from '../stream/stream-view';
           @for (m of voice.roster(); track m.username) {
             <div class="tile" [class.dim]="dim(m)" [class.me]="m.isMe" [class.wide]="isLive(m)" (click)="open($event, m)">
               <app-avatar [username]="m.username" [size]="96" [speaking]="m.speaking" [muted]="m.muted" [deafened]="m.deafened" />
-              <div class="name">{{ m.username }}</div>
+              <div class="name" [title]="m.username">{{ voice.nameOf(m.username) }}</div>
               @if (!m.isMe && m.status !== 'connected') {
                 <div class="st" [class.bad]="m.status === 'failed'">{{ i.t('voice.peer.' + m.status) }}</div>
               } @else if (!m.connected) {
@@ -74,6 +75,17 @@ import { StreamView } from '../stream/stream-view';
                   <div class="lbl">{{ i.t('voice.volume') }}: {{ pct(m.username) }}%</div>
                   <input type="range" min="0" max="400" step="5" [value]="pct(m.username)" (input)="setVol(m.username, $any($event.target).value)" [attr.aria-label]="i.t('voice.volume')" />
                   <button class="reset" (click)="voice.setUserVolume(m.username, 1)">{{ i.t('voice.volumeReset') }}</button>
+                  @if (auth.admin() && !m.isMe) {
+                    @if (confirmKick() === m.username) {
+                      <div class="lbl">{{ i.t('voice.kick.confirm', { name: voice.nameOf(m.username) }) }}</div>
+                      <div class="krow">
+                        <button class="kick" (click)="kick(m.username)">{{ i.t('voice.kick.yes') }}</button>
+                        <button class="reset" (click)="confirmKick.set(null)">{{ i.t('stream.cancel') }}</button>
+                      </div>
+                    } @else {
+                      <button class="kick" (click)="confirmKick.set(m.username)">{{ i.t('voice.kick') }}</button>
+                    }
+                  }
                 </div>
               }
             </div>
@@ -109,6 +121,8 @@ import { StreamView } from '../stream/stream-view';
     .pop { position: absolute; top: 100%; z-index: 20; margin-top: 4px; width: 220px; background: #111214; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; box-shadow: 0 8px 16px rgba(0, 0, 0, 0.4); cursor: default; }
     .lbl { font-size: 12px; font-weight: 700; color: #b5bac1; text-transform: uppercase; }
     .reset { background: #404249; padding: 4px 8px; font-size: 12px; align-self: flex-start; }
+    .kick { background: #ed4245; padding: 4px 8px; font-size: 12px; align-self: flex-start; }
+    .krow { display: flex; gap: 6px; }
   `,
 })
 export class VoiceStage {
@@ -116,7 +130,24 @@ export class VoiceStage {
   protected readonly voice = inject(VoiceService);
   private readonly cfg = inject(AudioSettingsService);
   protected readonly streams = inject(StreamService);
+  protected readonly auth = inject(AuthService);
   protected readonly selected = signal<string | null>(null);
+  /** Người đang chờ xác nhận kick (bước confirm tránh bấm nhầm). */
+  protected readonly confirmKick = signal<string | null>(null);
+
+  constructor() {
+    // Đóng/đổi popover thì bỏ bước xác nhận dang dở.
+    effect(() => {
+      this.selected();
+      untracked(() => this.confirmKick.set(null));
+    });
+  }
+
+  protected kick(user: string): void {
+    this.voice.kick(user);
+    this.confirmKick.set(null);
+    this.selected.set(null);
+  }
 
   /** Của mình: lấy từ trạng thái cục bộ cho tức thì; của người khác: từ danh sách server. */
   protected isLive(m: RosterEntry): boolean {

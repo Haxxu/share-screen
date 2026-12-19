@@ -3,7 +3,9 @@ package dev.screenshare.signaling.voice;
 import dev.screenshare.signaling.VoiceProperties;
 import dev.screenshare.signaling.auth.SessionHandshakeInterceptor;
 import dev.screenshare.signaling.ice.IceServerProvider;
+import dev.screenshare.signaling.profile.ProfileStore;
 import dev.screenshare.signaling.voice.VoiceRegistry.JoinResult;
+import dev.screenshare.signaling.voice.VoiceRegistry.KickResult;
 import dev.screenshare.signaling.voice.VoiceRegistry.Left;
 import dev.screenshare.signaling.voice.VoiceRegistry.Member;
 import dev.screenshare.signaling.voice.VoiceRegistry.RelayResult;
@@ -68,7 +70,11 @@ public class VoiceHandler {
         return t;
     });
 
-    public VoiceHandler(VoiceProperties props, VoiceRegistry registry, IceServerProvider ice, SessionSender sender) {
+    private final ProfileStore profiles;
+
+    public VoiceHandler(VoiceProperties props, VoiceRegistry registry, IceServerProvider ice, SessionSender sender,
+            ProfileStore profiles) {
+        this.profiles = profiles;
         this.props = props;
         this.registry = registry;
         this.ice = ice;
@@ -93,6 +99,7 @@ public class VoiceHandler {
             }
             case "voice-join" -> join(session, user, msg);
             case "voice-leave" -> leave(session, user);
+            case "voice-kick" -> kick(session, user, msg);
             case "voice-state" -> state(session, user, msg);
             case "voice-stream-start" -> stream(session, registry.startStream(user, session));
             case "voice-stream-stop" -> stream(session, registry.stopStream(user, session));
@@ -169,6 +176,31 @@ public class VoiceHandler {
         log.info("voice: {} left #{}", user, left.get().channel());
         sendLeft(left.get());
         pushServers();
+    }
+
+    /** Chỉ admin (config), chỉ trong cùng kênh. Gỡ như voice-leave; WebSocket người bị kick vẫn mở (họ có thể vào lại). */
+    private void kick(WebSocketSession session, String user, Incoming msg) throws IOException {
+        if (!props.admins().contains(user)) {
+            error(session, "FORBIDDEN", "Chỉ admin mới được kick");
+            return;
+        }
+        String target = msg.username();
+        if (target == null || target.equals(user)) {
+            error(session, "BAD_MESSAGE", "username không hợp lệ (không thể tự kick mình)");
+            return;
+        }
+        switch (registry.kick(user, session, target)) {
+            case KickResult.NotInChannel r -> error(session, "NOT_IN_CHANNEL", "Chưa ở trong kênh nào");
+            case KickResult.NoTarget r -> error(session, "NO_TARGET", "Người này không ở trong kênh của bạn");
+            case KickResult.Kicked k -> {
+                log.info("voice: {} kicked {} from #{}", user, target, k.left().channel());
+                // Như leave (tin stream + member-left cho người còn lại), cộng voice-kicked cho người bị kick
+                // để client của họ tự dọn peer và báo lý do.
+                sendLeft(k.left());
+                sender.sendQuietly(k.target(), Map.of("type", "voice-kicked", "by", user));
+                pushServers();
+            }
+        }
     }
 
     private void state(WebSocketSession session, String user, Incoming msg) throws IOException {
@@ -296,6 +328,11 @@ public class VoiceHandler {
         for (WebSocketSession other : left.recipients()) sender.sendQuietly(other, out);
     }
 
+    /** Có người đổi tên hiển thị: mọi client đã đăng ký nhận bản voice-servers mới. */
+    public void profilesChanged() {
+        pushServers();
+    }
+
     private void pushServers() {
         try {
             pusher.execute(() -> {
@@ -331,11 +368,12 @@ public class VoiceHandler {
         return out;
     }
 
-    private static List<Object> members(List<Member> list) {
+    private List<Object> members(List<Member> list) {
         List<Object> out = new ArrayList<>();
         for (Member m : list) {
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("username", m.username());
+            o.put("displayName", profiles.displayName(m.username()).orElse(null));
             o.put("muted", m.muted());
             o.put("deafened", m.deafened());
             o.put("connected", m.connected());

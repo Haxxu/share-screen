@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
 import { LivePlayer } from '../../view/live-player/live-player';
 import { VoiceControlsService } from '../voice-controls.service';
+import { VoiceService } from '../voice.service';
 import { StreamService } from './stream.service';
 
 /**
@@ -15,7 +16,7 @@ import { StreamService } from './stream.service';
   template: `
     <div class="head">
       <span class="badge">LIVE</span>
-      <b>{{ i.t('stream.watching', { name: s.watching() }) }}</b>
+      <b [title]="s.watching() ?? ''">{{ i.t('stream.watching', { name: voice.nameOf(s.watching() ?? '') }) }}</b>
       <span class="spacer"></span>
       <button type="button" class="alt" (click)="showStats.set(!showStats())">📊 {{ i.t('stream.stats') }}</button>
       <button type="button" class="stop" (click)="s.unwatch()">{{ i.t('stream.stopWatching') }}</button>
@@ -46,6 +47,7 @@ import { StreamService } from './stream.service';
 export class StreamView {
   protected readonly i = inject(I18n);
   protected readonly s = inject(StreamService);
+  protected readonly voice = inject(VoiceService);
   protected readonly controls = inject(VoiceControlsService);
   protected readonly showStats = signal(false);
 }

@@ -1,4 +1,4 @@
-import { PeerLink } from '../webrtc/webrtc';
+import { PeerLink, SelectedRoute, getSelectedRoute } from '../webrtc/webrtc';
 import { SignalCandidate, SignalDescription } from '../webrtc/signaling.service';
 import { PeerStatus, VOICE_PC } from './voice-protocol';
 
@@ -11,6 +11,25 @@ const MAX_ICE_RESTARTS = 2;
 export const MAX_REBUILDS = 3;
 /** Opus giọng nói ~40 kbps là dư: mono, 20 ms/frame. Mặc định của Chrome 32 kbps, nâng nhẹ cho rõ hơn. */
 const OPUS_MAX_BITRATE = 40_000;
+
+/** V5: một dòng trong panel thống kê từng người. */
+export interface PeerDetail {
+  user: string;
+  state: RTCPeerConnectionState;
+  route: SelectedRoute | null;
+  rttMs: number | null;
+  jitterBufferMs: number | null;
+  lossPct: number | null;
+  concealPct: number | null;
+  inKbps: number | null;
+  outKbps: number | null;
+}
+export interface PeerSample {
+  bytesIn: number;
+  tsIn: number;
+  bytesOut: number;
+  tsOut: number;
+}
 
 /** VoiceService cung cấp cho từng VoicePeer. */
 export interface PeerHost {
@@ -150,6 +169,50 @@ export class VoicePeer {
       if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && s.currentRoundTripTime != null) rtt = s.currentRoundTripTime * 1000;
     });
     return rtt;
+  }
+
+  /**
+   * V5: số liệu chi tiết cho panel thống kê. Bitrate không có sẵn (chỉ có byte cộng dồn) nên cần mẫu lần trước:
+   * bên gọi giữ `prev` và đưa lại `sample` mới vào lần sau.
+   */
+  async detail(prev: PeerSample | undefined): Promise<{ detail: PeerDetail; sample: PeerSample }> {
+    const report = await this.pc.getStats();
+    let inb: Record<string, any> | undefined;
+    let outb: Record<string, any> | undefined;
+    let rtt: number | null = null;
+    report.forEach((s) => {
+      if (s.type === 'inbound-rtp' && s.kind === 'audio') inb = s;
+      if (s.type === 'outbound-rtp' && s.kind === 'audio') outb = s;
+      if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && s.currentRoundTripTime != null) rtt = Math.round(s.currentRoundTripTime * 1000);
+    });
+    const route = await getSelectedRoute(this.pc).catch(() => null);
+    const sample: PeerSample = {
+      bytesIn: inb?.['bytesReceived'] ?? 0,
+      tsIn: inb?.['timestamp'] ?? 0,
+      bytesOut: outb?.['bytesSent'] ?? 0,
+      tsOut: outb?.['timestamp'] ?? 0,
+    };
+    // bit = byte × 8; timestamp tính bằng ms → kbit/s = bit / ms
+    const kbps = (b: number, pb: number | undefined, t: number, pt: number | undefined): number | null =>
+      pb != null && pt != null && t > pt ? Math.round(((b - pb) * 8) / (t - pt)) : null;
+    const lost = inb?.['packetsLost'] ?? 0;
+    const got = inb?.['packetsReceived'] ?? 0;
+    const emitted = inb?.['jitterBufferEmittedCount'] ?? 0;
+    const total = inb?.['totalSamplesReceived'] ?? 0;
+    return {
+      sample,
+      detail: {
+        user: this.user,
+        state: this.pc.connectionState,
+        route,
+        rttMs: rtt ?? route?.rttMs ?? null,
+        jitterBufferMs: inb && emitted > 0 ? Math.round(((inb['jitterBufferDelay'] ?? 0) / emitted) * 1000) : null,
+        lossPct: inb && lost + got > 0 ? Math.round((lost / (lost + got)) * 1000) / 10 : null,
+        concealPct: inb && total > 0 ? Math.round(((inb['concealedSamples'] ?? 0) / total) * 1000) / 10 : null,
+        inKbps: inb ? kbps(sample.bytesIn, prev?.bytesIn, sample.tsIn, prev?.tsIn) : null,
+        outKbps: outb ? kbps(sample.bytesOut, prev?.bytesOut, sample.tsOut, prev?.tsOut) : null,
+      },
+    };
   }
 
   // ---------- Tự chữa (V3) ----------

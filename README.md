@@ -16,6 +16,14 @@ It is also a **system design learning project**: every decision has a reason, a 
 - **Self-healing**: network drops, server restarts and reloading the Share page never force viewers to reload.
 - **Basic security**: one shared password for sharer and viewers (checked on the backend, wrong tries limited per IP so a bot cannot lock your friend out), a **Kick** button per viewer, dead connections freed after ~70 s, phone-friendly viewing (screen wake lock, Picture-in-Picture, one-click 1080p + H264 when a phone is watching), 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
 
+### Voice channels (branch `feature/voice`, see [docs/VOICE.md](docs/VOICE.md))
+
+- **Discord-like voice for 2–5 friends** at `/app`: server rail, voice channels, round avatars that light up when someone speaks, mute / deafen / disconnect, per-person volume up to 400 %.
+- **Voice Activity or Push to Talk** (switch in settings), input/output device, echo cancellation, noise suppression, auto gain, mic test.
+- **Go Live**: stream your screen to the channel at up to 1440p60; others choose **Watch Stream** (up to 3 watchers per stream, several streamers at once).
+- **Accounts** listed in `signaling/secrets.properties` (no sign-up page), signed HttpOnly cookie that survives server restarts. Needs a stable domain (`signaling.public-url`, named tunnel).
+- Add a friend: build once, run `scripts\add-user.ps1`, paste the printed `voice.users.<name>=…` line into `signaling/secrets.properties`, set `voice.session-secret` (32+ random characters), and optionally `voice.admins=<you>` to be able to remove people from voice.
+
 ## Architecture in one sentence
 
 Spring Boot only **introduces** the two browsers to each other over WebSocket (*control plane*). Video and audio travel **directly peer-to-peer** over UDP, encrypted with DTLS-SRTP (*media plane*), never through the server or Cloudflare. If the server dies, the video that is already playing keeps going.

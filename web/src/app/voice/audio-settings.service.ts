@@ -17,6 +17,8 @@ export interface AudioSettings {
   pttKey: string;
   /** Giữ mic mở thêm bấy nhiêu ms sau khi nhả phím (0..2000). */
   pttReleaseMs: number;
+  /** V5: tiếng chuông nhẹ khi có người vào/rời kênh mình đang ở. */
+  joinSounds: boolean;
 }
 
 const KEY = 'voice.audio.v1';
@@ -32,6 +34,7 @@ const DEFAULTS: AudioSettings = {
   sensitivityDb: -45,
   pttKey: 'Backquote',
   pttReleaseMs: 20,
+  joinSounds: true,
 };
 
 const num = (v: unknown, min: number, max: number, d: number): number =>
@@ -52,6 +55,7 @@ function load(): AudioSettings {
       sensitivityDb: num(raw.sensitivityDb, -60, 0, DEFAULTS.sensitivityDb),
       pttKey: typeof raw.pttKey === 'string' && raw.pttKey ? raw.pttKey : DEFAULTS.pttKey,
       pttReleaseMs: num(raw.pttReleaseMs, 0, 2000, DEFAULTS.pttReleaseMs),
+      joinSounds: typeof raw.joinSounds === 'boolean' ? raw.joinSounds : DEFAULTS.joinSounds,
     };
   } catch {
     return { ...DEFAULTS };

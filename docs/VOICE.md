@@ -225,7 +225,7 @@ Plain Angular components and CSS grid, dark theme close to Discord. No UI librar
 | Method & path | Body / response | Notes |
 |---|---|---|
 | `POST /api/login` | `{username, password}` → 204 + `Set-Cookie`, or 401 / 429 | Rate-limited per IP. Same error for wrong username and wrong password |
-| `GET /api/me` | → `{username}` or 401 | Route guard |
+| `GET /api/me` | → `{username, displayName, admin}` or 401 | Route guard. `displayName` is null when unset (V5); `admin` from `voice.admins` |
 | `POST /api/logout` | → 204, cookie cleared | |
 | `PUT /api/me/display-name` | `{displayName}` → 204, or 400 | V5. 1–32 chars, no control characters; everyone gets an updated `voice-servers` |
 
@@ -251,6 +251,8 @@ All messages go through the existing `/ws` endpoint, same rules (JSON, 64 KB max
 | `voice-stream-unwatch` | C → B | `streamer` | V4. The streamer gets `voice-stream-watcher-left` and closes that connection |
 | `voice-stream-watcher-joined` / `voice-stream-watcher-left` | B → streamer | `username` | V4. **The streamer offers** to a new watcher (owner of the tracks offers, as D8) |
 | `voice-stream-ended` | B → watchers | `streamer` | V4. Back to the avatar grid |
+| `voice-kick` | C → B | `username` | V5. Admins only (`voice.admins`), same channel → `FORBIDDEN` / `NO_TARGET`. Removes the target like `voice-leave` (stream cleanup included) |
+| `voice-kicked` | B → target | `by` | V5. The WebSocket stays open; the client tears down voice and streams and may rejoin (a kick, not a ban) |
 | `offer` / `answer` / `ice-candidate` | C → B: `to`, `data` | Delivered as `from`, `data` | Same types as screen sharing. In a channel, `to`/`from` are usernames. `data.gen` per pair, `data.pc` = `voice` or `stream:<streamer>` so the client routes the message to the right peer connection (VD6) |
 | `error` | B → C | `code` | New codes: `AUTH_REQUIRED`, `CHANNEL_NOT_FOUND`, `CHANNEL_FULL`, `NOT_IN_CHANNEL`, `NOT_LIVE`, `STREAM_FULL` |
 
@@ -342,6 +344,7 @@ The voice connection between Alice and Carol is untouched the whole time (VD6): 
 | VD15 | **Input mode like Discord: Voice Activity (default) or Push to Talk, both by flipping `track.enabled`** | Always-open mic · gating with a Web Audio node in the send path | Same mechanism as mute (VD7): instant, no renegotiation, nothing sent while silent. Trade-off: Voice Activity can clip the first syllable (no look-ahead), hence a low default threshold and a hang time. PTT works only while the tab is focused: browsers cannot read keys of other windows, Discord's desktop app can because it is native |
 | VD16 | **Go Live inside the voice protocol** (`voice-stream-*`, membership is the permission) | Reuse `Room` (room code + viewer password) | Members are already authenticated and in the same channel; a room code and a second password would be friction and a second source of truth. `Room`, `/share` and `/view` stay for guests without accounts. The capture/quality/stats/player code is shared, not the server-side concept |
 | VD17 | **Opt-in watching, capped at 3 watchers per stream** (`voice.max-stream-watchers`) | Everyone in the channel receives every stream automatically | Each watcher costs the streamer one more encode and upload (P2P, no SFU). Opt-in means nobody pays for a stream nobody looks at, like Discord. The cap comes from the stage 4 encoder limit and is measured again in V4; beyond it → SFU + simulcast (Later) |
+| VD19 | **Kick limited to admins listed in config** (`voice.admins`) | Anyone can kick · roles stored in a DB | Without any rule, one friend could keep removing another; a list in the same file as the accounts is enough for a few friends. Roles come with the DB (§12) |
 | VD18 | **Display name stored server-side in a small JSON file** (V5) | Config only (not editable by the user) · localStorage (others would not see it) · a DB now | Like Discord, each user edits their own name and everyone sees it. A JSON file written atomically (write temp file, then rename) is the smallest persistence that works; it moves into the DB with chat. Username shown on hover against impersonation; avatar colour stays based on the username |
 
 ---

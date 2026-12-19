@@ -473,7 +473,7 @@ export class StreamService {
         this.signaling.send({ type: 'voice-stream-watch', streamer: s });
         this.armWatchTimer();
       } else {
-        this.voice.notice.set({ kind: 'warn', text: this.i.t('stream.err.lost', { name: s }) });
+        this.voice.notice.set({ kind: 'warn', text: this.i.t('stream.err.lost', { name: this.voice.nameOf(s) }) });
         this.unwatch();
       }
     }, WATCH_STUCK_MS);
@@ -626,7 +626,7 @@ export class StreamService {
       case 'NOT_LIVE':
         if (s && !this.inLink) {
           this.endWatch();
-          this.voice.notice.set({ kind: 'warn', text: this.i.t('stream.err.notLive', { name: s }) });
+          this.voice.notice.set({ kind: 'warn', text: this.i.t('stream.err.notLive', { name: this.voice.nameOf(s) }) });
         }
         break;
       default:

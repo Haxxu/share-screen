@@ -2,7 +2,10 @@ package dev.screenshare.signaling.auth;
 
 import dev.screenshare.signaling.SignalingProperties;
 import dev.screenshare.signaling.VoiceProperties;
+import dev.screenshare.signaling.profile.ProfileStore;
+import dev.screenshare.signaling.voice.VoiceHandler;
 import dev.screenshare.signaling.ws.SignalingHandler;
+import java.util.LinkedHashMap;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
@@ -17,6 +20,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,15 +38,21 @@ public class AuthController {
 
     public record LoginRequest(String username, String password) {}
 
+    public record DisplayNameRequest(String displayName) {}
+
     private final AccountStore accounts;
     private final SessionTokens tokens;
     private final FailureLimiter limiter;
     private final VoiceProperties voice;
+    private final ProfileStore profiles;
+    private final VoiceHandler voiceHandler;
     /** Dùng lại bộ so khớp Origin pattern của Spring (cùng luật với /ws: "http://localhost:*", "https://*.x.com"). */
     private final CorsConfiguration originPolicy = new CorsConfiguration();
 
     public AuthController(AccountStore accounts, SessionTokens tokens, FailureLimiter loginLimiter,
-            VoiceProperties voice, SignalingProperties signaling) {
+            VoiceProperties voice, SignalingProperties signaling, ProfileStore profiles, VoiceHandler voiceHandler) {
+        this.profiles = profiles;
+        this.voiceHandler = voiceHandler;
         this.accounts = accounts;
         this.tokens = tokens;
         this.limiter = loginLimiter;
@@ -75,7 +85,37 @@ public class AuthController {
     public ResponseEntity<?> me(HttpServletRequest request) {
         Optional<String> user = currentUser(request);
         if (user.isEmpty()) return json(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("username", user.get()));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("username", user.get());
+        body.put("displayName", profiles.displayName(user.get()).orElse(null));
+        body.put("admin", voice.admins().contains(user.get()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
+    }
+
+    /**
+     * Đổi tên hiển thị của chính mình (VD18). Danh tính vẫn là username; tên chỉ để hiển thị (client render bằng
+     * interpolation, không innerHTML). `displayName` null hoặc trống = xoá tên; quá dài / ký tự lạ → 400 BAD_NAME.
+     */
+    @PutMapping("/me/display-name")
+    public ResponseEntity<?> setDisplayName(@RequestBody DisplayNameRequest body, HttpServletRequest request) {
+        if (!originAllowed(request)) return forbidden();
+        Optional<String> user = currentUser(request);
+        if (user.isEmpty()) return json(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        // null hoặc chuỗi trống (kể cả chỉ có dấu cách) = XOÁ tên, quay về username. Ô nhập trống trên UI gửi "".
+        String name = "";
+        if (body.displayName() != null && !body.displayName().isBlank()) {
+            name = ProfileStore.validate(body.displayName());
+            if (name == null || name.isEmpty()) return json(HttpStatus.BAD_REQUEST, "BAD_NAME");
+        }
+        try {
+            profiles.setDisplayName(user.get(), name);
+        } catch (RuntimeException e) {
+            log.error("Profile: cannot save display name of {}", user.get(), e);
+            return json(HttpStatus.INTERNAL_SERVER_ERROR, "SAVE_FAILED");
+        }
+        log.info("Profile: {} changed display name", user.get());
+        voiceHandler.profilesChanged();
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @PostMapping("/logout")

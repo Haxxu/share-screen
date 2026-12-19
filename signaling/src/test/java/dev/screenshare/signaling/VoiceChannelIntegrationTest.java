@@ -48,15 +48,29 @@ import tools.jackson.databind.ObjectMapper;
         "voice.servers[0].channels[9].id=t8", "voice.servers[0].channels[9].name=T8",
         "voice.servers[0].channels[10].id=t9", "voice.servers[0].channels[10].name=T9",
         "voice.servers[0].channels[11].id=t10", "voice.servers[0].channels[11].name=T10",
-        "voice.servers[0].channels[12].id=t11", "voice.servers[0].channels[12].name=T11"})
+        "voice.servers[0].channels[12].id=t11", "voice.servers[0].channels[12].name=T11",
+        "voice.servers[0].channels[13].id=t12", "voice.servers[0].channels[13].name=T12",
+        "voice.servers[0].channels[14].id=t13", "voice.servers[0].channels[14].name=T13",
+        "voice.admins[0]=alice"})
 class VoiceChannelIntegrationTest {
 
     private static final String PASSWORD = "integration-pass-2";
     private static final String ORIGIN = "http://localhost:3000";
+    private static final java.nio.file.Path PROFILES;
+
+    static {
+        try {
+            PROFILES = java.nio.file.Files.createTempDirectory("voice-it-profiles");
+        } catch (java.io.IOException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
 
     @DynamicPropertySource
     static void hash(DynamicPropertyRegistry registry) {
         registry.add("it.hash", () -> new BCryptPasswordEncoder().encode(PASSWORD));
+        // Không bao giờ ghi vào data/ của repo.
+        registry.add("voice.profiles-file", () -> PROFILES.resolve("profiles.json").toString());
     }
 
     @Value("${local.server.port}")
@@ -551,6 +565,142 @@ class VoiceChannelIntegrationTest {
         } finally {
             alice.close();
             bob.close();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- V5
+
+    private java.net.http.HttpResponse<String> put(String path, String body, String cookie, String origin)
+            throws Exception {
+        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body));
+        if (origin != null) b.header("Origin", origin);
+        if (cookie != null) b.header("Cookie", cookie);
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode me(String cookie) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/me")).header("Cookie", cookie)
+                .GET().build();
+        return json.readTree(http.send(req, HttpResponse.BodyHandlers.ofString()).body());
+    }
+
+    @Test
+    void displayNameIsSavedShownInMeAndPushedToSubscribers() throws Exception {
+        String cookie = login("dave");
+        assertThat(me(cookie).get("displayName").isNull()).isTrue();
+        assertThat(me(cookie).get("admin").asBoolean()).isFalse();
+        assertThat(me(login("alice")).get("admin").asBoolean()).isTrue();
+
+        Client bob = new Client("bob");
+        try {
+            bob.send("{\"type\":\"voice-servers\"}");
+            bob.awaitType("voice-servers");
+            Client dave = new Client("dave");
+            try {
+                dave.join("t12");
+                dave.awaitType("voice-joined");
+                assertThat(put("/api/me/display-name", "{\"displayName\":\"  Dave ✨  \"}", cookie, ORIGIN)
+                        .statusCode()).isEqualTo(204);
+                assertThat(me(cookie).get("displayName").asString()).isEqualTo("Dave ✨");
+                JsonNode push = bob.await(m -> type(m).equals("voice-servers") && liveEntry(m, "t12", "dave") != null
+                        && !liveEntry(m, "t12", "dave").get("displayName").isNull());
+                assertThat(liveEntry(push, "t12", "dave").get("displayName").asString()).isEqualTo("Dave ✨");
+                // người vào sau thấy tên trong voice-joined.members[]
+                Client carol = new Client("carol");
+                try {
+                    carol.join("t12");
+                    JsonNode joined = carol.awaitType("voice-joined");
+                    assertThat(joined.get("members").get(0).get("displayName").asString()).isEqualTo("Dave ✨");
+                } finally {
+                    carol.close();
+                }
+            } finally {
+                dave.close();
+            }
+        } finally {
+            bob.close();
+        }
+    }
+
+    @Test
+    void invalidDisplayNameForeignOriginAndNoCookieAreRejected() throws Exception {
+        String cookie = login("carol");
+        // Trống = xoá tên (ô nhập trống trên UI), không phải lỗi.
+        for (String clear : new String[] {"{\"displayName\":\"\"}", "{\"displayName\":\"   \"}", "{\"displayName\":null}"}) {
+            assertThat(put("/api/me/display-name", clear, cookie, ORIGIN).statusCode()).as(clear).isEqualTo(204);
+        }
+        for (String bad : new String[] {
+                "{\"displayName\":\"" + "x".repeat(33) + "\"}", "{\"displayName\":\"a\\u0000b\"}",
+                "{\"displayName\":\"a\\nb\"}", "{\"displayName\":\"a\\u202Eb\"}"}) {
+            var res = put("/api/me/display-name", bad, cookie, ORIGIN);
+            assertThat(res.statusCode()).as(bad).isEqualTo(400);
+            assertThat(res.body()).contains("BAD_NAME");
+        }
+        assertThat(put("/api/me/display-name", "{\"displayName\":\"ok\"}", cookie, "https://evil.example.com")
+                .statusCode()).isEqualTo(403);
+        assertThat(put("/api/me/display-name", "{\"displayName\":\"ok\"}", cookie, null).statusCode()).isEqualTo(403);
+        assertThat(put("/api/me/display-name", "{\"displayName\":\"ok\"}", null, ORIGIN).statusCode()).isEqualTo(401);
+        assertThat(put("/api/me/display-name", "{\"displayName\":\"x\"}", "session=garbage.garbage", ORIGIN)
+                .statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void adminKickRemovesTargetWhoCanRejoin() throws Exception {
+        Client alice = new Client("alice"); // admin
+        Client bob = new Client("bob");
+        Client carol = new Client("carol");
+        try {
+            alice.join("t13");
+            alice.awaitType("voice-joined");
+            bob.join("t13");
+            bob.awaitType("voice-joined");
+            carol.join("t13");
+            carol.awaitType("voice-joined");
+            alice.send("{\"type\":\"voice-stream-start\"}");
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            alice.awaitType("voice-stream-watcher-joined");
+
+            alice.send("{\"type\":\"voice-kick\",\"username\":\"bob\"}");
+            JsonNode kicked = bob.awaitType("voice-kicked");
+            assertThat(kicked.get("by").asString()).isEqualTo("alice");
+            assertThat(carol.awaitType("voice-member-left").get("username").asString()).isEqualTo("bob");
+            // dọn stream như voice-leave: streamer biết watcher đã đi
+            assertThat(alice.awaitType("voice-stream-watcher-left").get("username").asString()).isEqualTo("bob");
+            assertThat(bob.closeCode.isDone()).isFalse(); // WebSocket không bị đóng
+
+            // không còn trong kênh → kick lần nữa là NO_TARGET; kick chính mình là BAD_MESSAGE
+            alice.send("{\"type\":\"voice-kick\",\"username\":\"bob\"}");
+            assertThat(alice.awaitType("error").get("code").asString()).isEqualTo("NO_TARGET");
+            alice.send("{\"type\":\"voice-kick\",\"username\":\"alice\"}");
+            assertThat(alice.awaitType("error").get("code").asString()).isEqualTo("BAD_MESSAGE");
+
+            // kick không phải ban: vào lại được
+            bob.join("t13");
+            assertThat(bob.awaitType("voice-joined").get("members")).hasSize(2);
+        } finally {
+            alice.close();
+            bob.close();
+            carol.close();
+        }
+    }
+
+    @Test
+    void nonAdminKickIsForbiddenAndTargetStays() throws Exception {
+        Client bob = new Client("bob");
+        Client carol = new Client("carol");
+        try {
+            bob.join("t12");
+            bob.awaitType("voice-joined");
+            carol.join("t12");
+            carol.awaitType("voice-joined");
+            bob.send("{\"type\":\"voice-kick\",\"username\":\"carol\"}");
+            assertThat(bob.awaitType("error").get("code").asString()).isEqualTo("FORBIDDEN");
+            carol.send("{\"type\":\"voice-state\",\"muted\":true,\"deafened\":false}"); // vẫn là thành viên
+            assertThat(bob.awaitType("voice-state").get("username").asString()).isEqualTo("carol");
+        } finally {
+            bob.close();
+            carol.close();
         }
     }
 }

@@ -21,7 +21,7 @@ class SessionTokensTest {
 
     private SessionTokens tokens(String secret, AccountStore store) {
         return new SessionTokens(new VoiceProperties(Map.of(), secret, Duration.ofDays(30), true, 6, 3,
-                Duration.ofSeconds(20), null), store, clock);
+                Duration.ofSeconds(20), null, null, null), store, clock);
     }
 
     private static String b64(String s) {

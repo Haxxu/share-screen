@@ -79,6 +79,16 @@ public interface VoiceRegistry {
         record Target(String from, WebSocketSession session) implements RelayResult {}
     }
 
+    /** Kết quả Kick: người bị kick bị gỡ như voice-leave; target = session cần nhận voice-kicked. */
+    sealed interface KickResult {
+        record NotInChannel() implements KickResult {}
+
+        /** Đích không ở cùng kênh với người kick. */
+        record NoTarget() implements KickResult {}
+
+        record Kicked(Left left, WebSocketSession target) implements KickResult {}
+    }
+
     /** Kết quả đổi mic/tai nghe: kênh + những session khác cần được báo. */
     record StateChange(String channel, Member self, List<WebSocketSession> recipients) {}
 
@@ -90,6 +100,9 @@ public interface VoiceRegistry {
 
     /** Rời ngay (voice-leave). Chỉ khi username đang gắn đúng session này. */
     Optional<Left> leave(String username, WebSocketSession session);
+
+    /** Gỡ `target` khỏi kênh của `by` (phải cùng kênh), dọn stream y như rời kênh. Quyền admin do handler kiểm. */
+    KickResult kick(String by, WebSocketSession session, String target);
 
     /** WebSocket đóng: giữ chỗ, connected=false. Rỗng nếu session này không còn là chủ của thành viên (đã bị thay). */
     Optional<Detached> detach(String username, WebSocketSession session);

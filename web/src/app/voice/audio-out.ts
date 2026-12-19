@@ -107,6 +107,33 @@ export class AudioOut {
     if (before !== this.elementMode || this.elementMode) for (const e of this.entries.values()) this.wire(e);
   }
 
+  /**
+   * V5: chuông vào/rời kênh, tổng hợp bằng Web Audio (không cần file). Đi qua master + limiter + loa đã chọn của
+   * AudioContext, nên deafen (master = 0) câm luôn chuông. Vào = hai nốt đi lên, rời = hai nốt đi xuống; nhỏ và ngắn.
+   */
+  chime(kind: 'join' | 'leave'): void {
+    if (this.deafened || this.ctx.state === 'closed') return;
+    void this.ctx.resume();
+    const [f1, f2] = kind === 'join' ? [587, 880] : [659, 440];
+    const t0 = this.ctx.currentTime + 0.01;
+    [f1, f2].forEach((freq, k) => {
+      const t = t0 + k * 0.11;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      // Lên nhanh 10 ms rồi tắt dần: tránh tiếng "tách" ở đầu/cuối.
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.2);
+      osc.onended = () => g.disconnect();
+    });
+  }
+
   detach(user: string): void {
     const e = this.entries.get(user);
     if (!e) return;

@@ -80,6 +80,7 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
               <p class="muted small">{{ i.t('settings.sensHint') }}</p>
             }
 
+            <label class="sw"><input type="checkbox" [checked]="s().joinSounds" (change)="cfg.update({ joinSounds: !s().joinSounds })" /> {{ i.t('settings.joinSounds') }}</label>
             <label class="sw"><input type="checkbox" [checked]="s().aec" (change)="toggle('aec')" /> {{ i.t('settings.aec') }}</label>
             @if (!s().aec) {
               <p class="warn-banner small">{{ i.t('settings.aecWarn') }}</p>
@@ -88,6 +89,17 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
             <label class="sw"><input type="checkbox" [checked]="s().agc" (change)="toggle('agc')" /> {{ i.t('settings.agc') }}</label>
           } @else {
             <p>{{ i.t('settings.username') }}: <b>{{ auth.user() }}</b></p>
+            <label>{{ i.t('settings.displayName') }}
+              <input class="txt" type="text" maxlength="32" [value]="nameDraft()" [placeholder]="auth.user() ?? ''" (input)="nameDraft.set($any($event.target).value); nameMsg.set('')" (keydown.enter)="saveName()" />
+            </label>
+            <div class="row">
+              <button class="pri" [disabled]="nameBusy() || nameDraft().trim() === (auth.displayName() ?? '')" (click)="saveName()">{{ i.t('settings.displayNameSave') }}</button>
+              <span class="muted small">{{ nameDraft().length }}/32</span>
+            </div>
+            <p class="muted small">{{ i.t('settings.displayNameHint') }}</p>
+            @if (nameMsg()) {
+              <p class="small" [class.error]="nameErr()">{{ nameMsg() }}</p>
+            }
             <button class="danger" (click)="logout()">{{ i.t('settings.logout') }}</button>
           }
         </div>
@@ -108,6 +120,8 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
     label.sw { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; text-transform: none; font-weight: 400; color: var(--fg); }
     select { background: #1e1f22; color: var(--fg); border: 0; border-radius: 4px; padding: 8px; font-size: 14px; }
     select:disabled { opacity: 0.5; }
+    .txt { background: #1e1f22; color: var(--fg); border: 0; border-radius: 4px; padding: 8px; font-size: 14px; font-weight: 400; text-transform: none; }
+    .pri:disabled { opacity: 0.5; cursor: not-allowed; }
     .pri { background: #5865f2; }
     .row { display: flex; align-items: center; gap: 12px; width: 100%; }
     .meter { position: relative; flex: 1; height: 10px; background: #1e1f22; border-radius: 5px; overflow: hidden; }
@@ -141,6 +155,21 @@ export class SettingsDialog {
   protected readonly level = signal(0);
   protected readonly testError = signal('');
   protected readonly recording = signal(false);
+  protected readonly nameDraft = signal(this.auth.displayName() ?? '');
+  protected readonly nameBusy = signal(false);
+  protected readonly nameMsg = signal('');
+  protected readonly nameErr = signal(false);
+
+  protected async saveName(): Promise<void> {
+    const name = this.nameDraft().trim();
+    if (this.nameBusy() || name === (this.auth.displayName() ?? '')) return;
+    this.nameBusy.set(true);
+    const err = await this.auth.setDisplayName(name);
+    this.nameBusy.set(false);
+    this.nameErr.set(err != null);
+    this.nameMsg.set(err ? this.i.t('settings.displayNameErr.' + err) : this.i.t('settings.displayNameSaved'));
+    if (!err) this.nameDraft.set(name);
+  }
   /** Vạch ngưỡng thủ công trên thanh đo: cùng thang -60..0 dBFS với level(). */
   protected readonly thresholdPct = computed(() => ((this.s().sensitivityDb + 60) / 60) * 100);
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;

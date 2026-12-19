@@ -10,6 +10,8 @@ export interface VoiceMember {
   deafened: boolean;
   /** false trong thời gian ân hạn (rớt mạng ngắn). */
   connected: boolean;
+  /** V5: tên hiển thị (null = dùng username). Chỉ để HIỂN THỊ: danh tính/khoá luôn là username (VD18). */
+  displayName?: string | null;
   /** V4: đang Go Live. Server luôn gửi; để optional cho phần code dựng VoiceMember cục bộ. */
   live?: boolean;
   /** V4: số người đang xem stream của người này. */
@@ -56,6 +58,12 @@ export interface VoiceStateMessage {
   deafened: boolean;
 }
 
+/** V5: admin đã mời mình ra khỏi kênh. WebSocket vẫn mở, vào lại được; mình KHÔNG gửi voice-leave. */
+export interface VoiceKickedMessage {
+  type: 'voice-kicked';
+  by: string;
+}
+
 /** Mã đóng: bạn vừa vào voice từ tab khác (tab này dừng hẳn, không nối lại). */
 export const CLOSE_VOICE_REPLACED = 4001;
 
@@ -65,7 +73,7 @@ export const VOICE_PC = 'voice';
 export type PeerStatus = 'connecting' | 'connected' | 'reconnecting' | 'failed';
 
 /** Mã lỗi voice mà UI dịch được (messages.ts: err.<CODE>). */
-export const VOICE_ERROR_CODES = ['CHANNEL_FULL', 'CHANNEL_NOT_FOUND', 'NOT_IN_CHANNEL', 'NO_TARGET', 'NOT_LIVE', 'STREAM_FULL'] as const;
+export const VOICE_ERROR_CODES = ['CHANNEL_FULL', 'CHANNEL_NOT_FOUND', 'NOT_IN_CHANNEL', 'NO_TARGET', 'NOT_LIVE', 'STREAM_FULL', 'FORBIDDEN', 'BAD_MESSAGE'] as const;
 
 /** Mọi tin voice từ server → client (gộp vào ServerMessage ở signaling.service). */
 export type VoiceServerMessage =
@@ -75,6 +83,7 @@ export type VoiceServerMessage =
   | VoiceMemberJoinedMessage
   | VoiceMemberLeftMessage
   | VoiceStateMessage
+  | VoiceKickedMessage
   | VoiceStreamMessage;
 
 // ---------- V4: Go Live ----------

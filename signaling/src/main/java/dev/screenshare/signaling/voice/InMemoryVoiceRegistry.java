@@ -157,6 +157,19 @@ public class InMemoryVoiceRegistry implements VoiceRegistry {
     }
 
     @Override
+    public KickResult kick(String by, WebSocketSession session, String target) {
+        synchronized (lock) {
+            Entry admin = activeLocked(by, session);
+            if (admin == null) return new KickResult.NotInChannel();
+            String ch = channelOfUser.get(by);
+            Entry t = target == null || target.equals(by) ? null : channels.get(ch).get(target);
+            if (t == null) return new KickResult.NoTarget();
+            WebSocketSession targetSession = t.session; // lấy trước khi xoá
+            return new KickResult.Kicked(removeLocked(target), targetSession);
+        }
+    }
+
+    @Override
     public Optional<Detached> detach(String username, WebSocketSession session) {
         synchronized (lock) {
             Entry e = lookup(username);

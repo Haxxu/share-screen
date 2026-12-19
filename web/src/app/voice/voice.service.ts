@@ -7,7 +7,7 @@ import { DEFAULT_ICE_SERVERS } from '../webrtc/webrtc';
 import { AudioOut } from './audio-out';
 import { AudioSettingsService } from './audio-settings.service';
 import { MicEngine, SPEAK_HOLD_MS } from './mic-engine';
-import { MAX_REBUILDS, PeerHost, VoicePeer } from './voice-peer';
+import { MAX_REBUILDS, PeerDetail, PeerHost, PeerSample, VoicePeer } from './voice-peer';
 import { CLOSE_VOICE_REPLACED, PeerStatus, VOICE_PC, VoiceChannelInfo, VoiceJoinedMessage, VoiceMember, VoiceServerInfo } from './voice-protocol';
 import { VoiceControlsService } from './voice-controls.service';
 
@@ -61,6 +61,41 @@ export class VoiceService {
   readonly notice = signal<VoiceNotice | null>(null);
   /** Mic không mở được: đang ở chế độ chỉ nghe. */
   readonly receiveOnly = signal(false);
+
+  /** username → displayName mới nhất từ voice-servers (chỉ người có tên hiển thị). */
+  private readonly displayNames = computed(() => {
+    const map = new Map<string, string>();
+    for (const s of this.servers()) for (const c of s.channels) for (const m of c.members) if (m.displayName) map.set(m.username, m.displayName);
+    return map;
+  });
+
+  /**
+   * Đồng bộ tên của MÌNH từ server: đổi tên ở tab/máy khác thì AuthService ở tab này không biết. Mỗi lần
+   * voice-servers có mình trong một kênh, lấy tên đó làm chuẩn (null = đã xoá tên).
+   */
+  private readonly syncOwnName = effect(() => {
+    const me = this.auth.user();
+    if (!me) return;
+    for (const s of this.servers()) for (const c of s.channels) for (const m of c.members) {
+      if (m.username === me) {
+        const name = m.displayName ?? null;
+        untracked(() => {
+          if (this.auth.displayName() !== name) this.auth.displayName.set(name);
+        });
+        return;
+      }
+    }
+  });
+
+  /**
+   * V5: tên để HIỂN THỊ cho một người, lùi về username. Mọi nơi hiện người đều gọi hàm này và đặt username vào `title`
+   * (chống giả mạo, VD18). Của MÌNH lấy từ AuthService để đổi tên xong thấy ngay, không đợi server đẩy lại
+   * (syncOwnName ở trên giữ nó khớp khi tên được đổi từ nơi khác).
+   */
+  nameOf(username: string): string {
+    if (username === this.auth.user()) return this.auth.displayName() || username;
+    return this.displayNames().get(username) ?? username;
+  }
 
   readonly currentChannel = computed<VoiceChannelInfo | undefined>(() => {
     const id = this.channelId();
@@ -118,6 +153,7 @@ export class VoiceService {
   private speakTimer: ReturnType<typeof setInterval> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private lastRejoinNudge = 0;
+  private kickSentAt = 0;
   private micKeyApplied = '';
 
   private readonly host: PeerHost = {
@@ -228,14 +264,37 @@ export class VoiceService {
     return ch ? this.join(ch) : Promise.resolve();
   }
 
-  leave(): void {
-    if (this.channelId() && this.phase() !== 'replaced') this.signaling.send({ type: 'voice-leave' });
+  /** @param notify false khi server đã tự đưa mình ra (bị kick): không gửi voice-leave thừa. */
+  leave(notify = true): void {
+    if (notify && this.channelId() && this.phase() !== 'replaced') this.signaling.send({ type: 'voice-leave' });
     this.resetPeers();
     this.shutdownMedia();
     this.channelId.set(null);
     if (this.phase() !== 'replaced') this.phase.set('idle');
     sessionStorage.removeItem(CHANNEL_KEY);
     this.rejoinChannel.set(null);
+  }
+
+  /** V5 (admin): mời người khác ra khỏi kênh. Server kiểm tra quyền và cùng kênh; sai thì trả FORBIDDEN/NO_TARGET. */
+  kick(username: string): void {
+    this.kickSentAt = Date.now();
+    this.signaling.send({ type: 'voice-kick', username });
+  }
+
+  /** Số liệu từng peer cho panel thống kê. `prev` do panel giữ (mẫu lần trước để tính kbps); trả mẫu mới. */
+  async peerDetails(prev: Map<string, PeerSample>): Promise<PeerDetail[]> {
+    const out = await Promise.all(
+      [...this.peers.values()]
+        .filter((p) => !p.isClosed)
+        .map((p) => p.detail(prev.get(p.user)).then((r) => ({ user: p.user, ...r }), () => null)),
+    );
+    const list: PeerDetail[] = [];
+    for (const r of out) {
+      if (!r) continue;
+      prev.set(r.user, r.sample);
+      list.push(r.detail);
+    }
+    return list;
   }
 
   dismissNotice(): void {
@@ -351,7 +410,14 @@ export class VoiceService {
         if (m.channel === this.channelId()) this.onMemberJoined(m);
         break;
       case 'voice-member-left':
-        if (m.channel === this.channelId()) this.dropPeer(m.username, true);
+        if (m.channel === this.channelId()) {
+          // Chuông CHỈ khi đã ở trạng thái 'joined' (không phải lúc đang vào) và không phải chính mình.
+          if (this.phase() === 'joined' && m.username !== this.auth.user()) this.playChime('leave');
+          this.dropPeer(m.username, true);
+        }
+        break;
+      case 'voice-kicked':
+        this.onKicked(m.by);
         break;
       case 'voice-state':
         // Server cũng đẩy voice-servers; vá ngay để biểu tượng đổi không đợi.
@@ -399,7 +465,26 @@ export class VoiceService {
     }
   }
 
+  /**
+   * Bị admin kick: giống Disconnect nhưng KHÔNG gửi voice-leave (server đã đưa mình ra). Socket vẫn mở nên vào lại được.
+   * StreamService tự dọn khi channelId về null. Tên người kick lấy TRƯỚC khi dọn (còn danh sách).
+   */
+  private onKicked(by: string): void {
+    if (!this.channelId()) return;
+    const name = this.nameOf(by);
+    this.leave(false);
+    this.notice.set({ kind: 'warn', text: this.i.t('voice.kicked', { name }) });
+  }
+
+  /** Chuông vào/rời: bỏ qua khi tắt trong Cài đặt; deafen thì AudioOut tự câm. */
+  private playChime(kind: 'join' | 'leave'): void {
+    if (this.cfg.settings().joinSounds) this.out?.chime(kind);
+  }
+
   private onMemberJoined(m: VoiceMember): void {
+    // Chuông: chỉ khi mình đã vào xong (phase 'joined'), người khác (không phải mình), và họ vào MỚI
+    // (connected=false). connected=true là họ chỉ nối lại signaling, không phải "vừa vào".
+    if (this.phase() === 'joined' && m.username !== this.auth.user() && !m.connected) this.playChime('join');
     this.clearOrphan(m.username);
     // connected=false: họ vào MỚI (không còn peer nào, gen của họ bắt đầu lại từ 1) → bỏ peer cũ và quên gen
     // để offer sắp tới không bị coi là cũ. connected=true: họ nối lại signaling, peer cũ có thể vẫn tốt → giữ.
@@ -423,8 +508,19 @@ export class VoiceService {
         }
         break;
       }
+      case 'FORBIDDEN':
+        this.notice.set({ kind: 'error', text: this.i.error(code, message) });
+        break;
+      case 'BAD_MESSAGE':
+        // Các tính năng khác cũng có thể gây BAD_MESSAGE (stream bỏ qua im lặng): chỉ báo khi ngay sau lần kick.
+        if (Date.now() - this.kickSentAt < 3_000) this.notice.set({ kind: 'error', text: this.i.error(code, message) });
+        break;
+      case 'NO_TARGET':
+        // Thường là người vừa thoát (bỏ qua), trừ khi mình vừa bấm kick: báo cho admin biết.
+        if (Date.now() - this.kickSentAt < 3_000) this.notice.set({ kind: 'warn', text: this.i.error(code, message) });
+        break;
       default:
-        break; // NO_TARGET (người đó vừa thoát), AUTH_REQUIRED (Shell xử lý): bỏ qua
+        break; // AUTH_REQUIRED (Shell xử lý): bỏ qua
     }
   }
 

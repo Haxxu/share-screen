@@ -1,7 +1,7 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
 import { SrcObjectDirective } from '../../webrtc/src-object.directive';
-import { RosterEntry } from '../voice.service';
+import { RosterEntry, VoiceService } from '../voice.service';
 import { QualityControls } from './quality-controls';
 import { StreamService } from './stream.service';
 
@@ -26,7 +26,7 @@ import { StreamService } from './stream.service';
         }
         @for (w of s.watcherInfo(); track w.name) {
           <div class="w">
-            <span>👁 {{ w.name }}</span>
+            <span [title]="w.name">👁 {{ voice.nameOf(w.name) }}</span>
             <span class="st" [class.bad]="w.state === 'failed'">
               @if (s.outStats()[w.name]; as st) {
                 {{ st.fps ?? '–' }} fps · {{ st.bitrateKbps != null ? (st.bitrateKbps / 1000).toFixed(1) : '–' }} Mbps@if (st.limitation !== 'none' && st.limitation !== '?') { · {{ st.limitation }} }
@@ -81,6 +81,7 @@ import { StreamService } from './stream.service';
 export class StreamTile {
   protected readonly i = inject(I18n);
   protected readonly s = inject(StreamService);
+  protected readonly voice = inject(VoiceService);
   readonly m = input.required<RosterEntry>();
   protected readonly quality = signal(false);
 

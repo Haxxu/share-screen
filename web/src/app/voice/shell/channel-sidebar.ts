@@ -14,12 +14,15 @@ import { VoiceService } from '../voice.service';
       <div class="group">{{ i.t('voice.channels') }}</div>
       @for (c of server()?.channels ?? []; track c.id) {
         <button class="chan" [class.on]="c.id === voice.channelId()" (click)="pick(c.id)">
-          <span class="ico">🔊</span> {{ c.name }}
+          <span class="ico">🔊</span> <span class="cname">{{ c.name }}</span>
+          @if (c.members.length) {
+            <span class="count" [title]="i.t('voice.memberCount')">{{ c.members.length }}</span>
+          }
         </button>
         @for (m of c.members; track m.username) {
           <div class="member" [class.dim]="!m.connected">
             <app-avatar [username]="m.username" [size]="24" [muted]="m.muted" [deafened]="m.deafened" [speaking]="c.id === voice.channelId() && voice.speaking().has(m.username)" />
-            <span>{{ m.username }}</span>
+            <span class="mname" [title]="m.username">{{ voice.nameOf(m.username) }}</span>
             @if (m.live) {
               <span class="live">LIVE</span>
             }
@@ -39,6 +42,9 @@ import { VoiceService } from '../voice.service';
     .chan.on { background: #404249; color: #fff; }
     .member { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 32px; color: #b5bac1; font-size: 14px; }
     .member.dim { opacity: 0.5; }
+    .cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .count { font-size: 12px; font-weight: 700; color: #949ba4; }
+    .mname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .live { margin-left: auto; background: #ed4245; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 3px; }
   `,
 })

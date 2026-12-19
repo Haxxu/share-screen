@@ -14,7 +14,7 @@ class ConfigAccountStoreTest {
     static final String HASH = new BCryptPasswordEncoder().encode("correct horse");
 
     static VoiceProperties props(Map<String, String> users) {
-        return new VoiceProperties(users, "", Duration.ofDays(30), true, 6, 3, Duration.ofSeconds(20), null);
+        return new VoiceProperties(users, "", Duration.ofDays(30), true, 6, 3, Duration.ofSeconds(20), null, null, null);
     }
 
     @Test
