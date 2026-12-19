@@ -27,7 +27,7 @@ Scope chi tiết (MVP / V2 / Later): xem [DESIGN.md §0](DESIGN.md).
 - [ ] Giai đoạn V2: Tối đa 5 người: mesh, người mới offer, danh sách thành viên cập nhật trực tiếp, volume từng người, Voice Activity / Push to Talk. **Code xong:** test race sổ thành viên (6 người vào cùng lúc × 50 lần, mỗi cặp đúng một bên offer). Còn: 3–5 người thật, nghe thử PTT và Voice Activity
 - [ ] Giai đoạn V3: Voice tự hồi phục: thời gian chờ, vào lại, ICE restart theo cặp, restart server. **Code xong:** restart server giữa cuộc gọi vẫn giữ nguyên peer connection, hai bên tự vào lại; F5 trong thời gian chờ nối lại được. Còn: rút dây mạng / Wi-Fi→4G
 - Lỗi chỉ lộ ra khi chạy thật: Voice Activity không bao giờ mở mic (track đo được clone lúc đang tắt) · giao diện cũ sau mỗi lần cập nhật (`index.html` trả 304 vì mọi bản build đều mang ngày 1980; `main` cũng dính) · tab vừa F5 bị người khác bỏ qua (server giờ chuyển đúng cờ `connected` của client)
-- [ ] Giai đoạn V4: Go Live giống Discord: ai cũng live được, badge LIVE, tự chọn Watch Stream, nhiều người live, giới hạn người xem
+- [ ] Giai đoạn V4: Go Live giống Discord: ai cũng live được, badge LIVE, tự chọn Watch Stream, nhiều người live, giới hạn người xem. **Code xong:** 96 test server (race giới hạn: 6 người tranh 3 chỗ × 50 lần). Đã thử 2 tab với màn hình giả vẽ bằng canvas: hộp Go Live có preview, người xem nhận 1280×720 @ 30 fps ngay trong trang voice mà kết nối voice vẫn giữ, Dừng stream thì track quay màn hình kết thúc và người xem tự về lưới avatar; luồng khách `/share` → `/view` vẫn chạy sau khi tách code dùng chung. Còn: màn hình thật, số lần encode của card với 3 người xem, upload của bạn bè
 - [ ] Giai đoạn V5: Hoàn thiện: tên hiển thị tự sửa, số người mỗi kênh, tiếng báo, phím tắt, stats từng peer, Kick
 
 ---

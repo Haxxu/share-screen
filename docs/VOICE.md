@@ -247,7 +247,7 @@ All messages go through the existing `/ws` endpoint, same rules (JSON, 64 KB max
 | `voice-leave` | C → B | – | Same as closing the WebSocket, without the grace period |
 | `voice-stream-start` | C → B | – | V4. Only a member of a channel. Idempotent. Everyone gets an updated `voice-servers` (LIVE badge). Prefixed `voice-` so it never collides with the Room's `stream-started` |
 | `voice-stream-stop` | C → B | – | V4. Ends the stream; watchers get `voice-stream-ended` |
-| `voice-stream-watch` | C → B | `streamer` | V4. Atomic cap check (`voice.max-stream-watchers`, default 3) → `STREAM_FULL`, or the streamer gets `voice-stream-watcher-joined` |
+| `voice-stream-watch` | C → B | `streamer` | V4. Atomic cap check (`voice.max-stream-watchers`, default 3) → `STREAM_FULL`, or the streamer gets `voice-stream-watcher-joined`. A streamer in its grace period (`connected:false`) cannot take new watchers → `NOT_LIVE` (nobody could send the offer); existing watchers keep watching. Watching another stream unwatches the previous one. `voice-joined.members[]` also carries `live`/`watchers` |
 | `voice-stream-unwatch` | C → B | `streamer` | V4. The streamer gets `voice-stream-watcher-left` and closes that connection |
 | `voice-stream-watcher-joined` / `voice-stream-watcher-left` | B → streamer | `username` | V4. **The streamer offers** to a new watcher (owner of the tracks offers, as D8) |
 | `voice-stream-ended` | B → watchers | `streamer` | V4. Back to the avatar grid |

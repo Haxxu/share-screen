@@ -96,6 +96,8 @@ export class VoiceService {
       deafened: this.controls.deafened(),
       connected: true,
       isMe: true,
+      live: ch.members.find((x) => x.username === me)?.live ?? false,
+      watchers: ch.members.find((x) => x.username === me)?.watchers ?? 0,
       status: 'connected',
       speaking: speaking.has(me),
     };
@@ -104,7 +106,8 @@ export class VoiceService {
 
   private out: AudioOut | null = null;
   private mic: MicEngine | null = null;
-  private iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+  /** Công khai (chỉ đọc từ ngoài): StreamService (V4) dùng cùng bộ STUN/TURN mà server cấp khi vào kênh. */
+  iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
   private readonly peers = new Map<string, VoicePeer>();
   /** Gen cao nhất từng dùng với mỗi người: gen mới luôn lớn hơn, kể cả sau khi peer cũ đã đóng. */
   private readonly lastGen = new Map<string, number>();

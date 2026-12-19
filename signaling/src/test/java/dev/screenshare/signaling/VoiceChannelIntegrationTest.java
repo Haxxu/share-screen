@@ -32,6 +32,7 @@ import tools.jackson.databind.ObjectMapper;
         "voice.session-secret=integration-test-secret-integration-test",
         "voice.max-members=3",
         "voice.member-grace=1s",
+        "voice.max-stream-watchers=1",
         "voice.users.alice=${it.hash}", "voice.users.bob=${it.hash}", "voice.users.carol=${it.hash}",
         "voice.users.dave=${it.hash}",
         "voice.servers[0].id=home", "voice.servers[0].name=home",
@@ -44,7 +45,10 @@ import tools.jackson.databind.ObjectMapper;
         "voice.servers[0].channels[6].id=t5", "voice.servers[0].channels[6].name=T5",
         "voice.servers[0].channels[7].id=t6", "voice.servers[0].channels[7].name=T6",
         "voice.servers[0].channels[8].id=t7", "voice.servers[0].channels[8].name=T7",
-        "voice.servers[0].channels[9].id=t8", "voice.servers[0].channels[9].name=T8"})
+        "voice.servers[0].channels[9].id=t8", "voice.servers[0].channels[9].name=T8",
+        "voice.servers[0].channels[10].id=t9", "voice.servers[0].channels[10].name=T9",
+        "voice.servers[0].channels[11].id=t10", "voice.servers[0].channels[11].name=T10",
+        "voice.servers[0].channels[12].id=t11", "voice.servers[0].channels[12].name=T11"})
 class VoiceChannelIntegrationTest {
 
     private static final String PASSWORD = "integration-pass-2";
@@ -410,5 +414,143 @@ class VoiceChannelIntegrationTest {
             }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------------------------------- stream (V4)
+
+    private static JsonNode liveEntry(JsonNode serversMsg, String channel, String user) {
+        for (JsonNode ch : serversMsg.get("servers").get(0).get("channels")) {
+            if (!ch.get("id").asString().equals(channel)) continue;
+            for (JsonNode m : ch.get("members")) if (m.get("username").asString().equals(user)) return m;
+        }
+        return null;
+    }
+
+    @Test
+    void goLiveWatchRelayErrorsAndStop() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        Client carol = new Client("carol");
+        try {
+            alice.send("{\"type\":\"voice-servers\"}");
+            alice.awaitType("voice-servers");
+            alice.join("t9");
+            alice.awaitType("voice-joined");
+            bob.join("t9");
+            bob.awaitType("voice-joined");
+            carol.join("t9");
+            carol.awaitType("voice-joined");
+
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            assertThat(bob.awaitType("error").get("code").asString()).isEqualTo("NOT_LIVE");
+
+            alice.send("{\"type\":\"voice-stream-start\"}");
+            JsonNode live = alice.await(m -> type(m).equals("voice-servers")
+                    && liveEntry(m, "t9", "alice") != null && liveEntry(m, "t9", "alice").get("live").asBoolean());
+            assertThat(liveEntry(live, "t9", "alice").get("watchers").asInt()).isZero();
+
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            JsonNode wj = alice.awaitType("voice-stream-watcher-joined");
+            assertThat(wj.get("username").asString()).isEqualTo("bob");
+            alice.await(m -> type(m).equals("voice-servers") && liveEntry(m, "t9", "alice") != null
+                    && liveEntry(m, "t9", "alice").get("watchers").asInt() == 1);
+
+            // streamer OFFER cho watcher trên peer connection riêng; data chuyển nguyên văn
+            alice.send("{\"type\":\"offer\",\"to\":\"bob\",\"data\":{\"pc\":\"stream:alice\",\"sdp\":\"v=0 screen\"}}");
+            JsonNode offer = bob.awaitType("offer");
+            assertThat(offer.get("from").asString()).isEqualTo("alice");
+            assertThat(offer.get("data").get("pc").asString()).isEqualTo("stream:alice");
+            assertThat(offer.get("data").get("sdp").asString()).isEqualTo("v=0 screen");
+
+            // cap = 1 (voice.max-stream-watchers) → người thứ hai bị từ chối
+            carol.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            assertThat(carol.awaitType("error").get("code").asString()).isEqualTo("STREAM_FULL");
+            // tự xem mình / thiếu streamer
+            alice.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            assertThat(alice.awaitType("error").get("code").asString()).isEqualTo("BAD_MESSAGE");
+            carol.send("{\"type\":\"voice-stream-watch\"}");
+            assertThat(carol.awaitType("error").get("code").asString()).isEqualTo("BAD_MESSAGE");
+
+            alice.send("{\"type\":\"voice-stream-stop\"}");
+            JsonNode ended = bob.awaitType("voice-stream-ended");
+            assertThat(ended.get("streamer").asString()).isEqualTo("alice");
+            alice.await(m -> type(m).equals("voice-servers") && liveEntry(m, "t9", "alice") != null
+                    && !liveEntry(m, "t9", "alice").get("live").asBoolean()
+                    && liveEntry(m, "t9", "alice").get("watchers").asInt() == 0);
+        } finally {
+            alice.close();
+            bob.close();
+            carol.close();
+        }
+    }
+
+    @Test
+    void streamControlOutsideChannelIsRejected() throws Exception {
+        Client alice = new Client("alice");
+        try {
+            alice.send("{\"type\":\"voice-stream-start\"}");
+            assertThat(alice.awaitType("error").get("code").asString()).isEqualTo("NOT_IN_CHANNEL");
+            alice.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"bob\"}");
+            assertThat(alice.awaitType("error").get("code").asString()).isEqualTo("NOT_IN_CHANNEL");
+        } finally {
+            alice.close();
+        }
+    }
+
+    @Test
+    void watcherLeftOnUnwatchAndStreamEndsWhenStreamerSocketClosesAfterGrace() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            alice.join("t10");
+            alice.awaitType("voice-joined");
+            bob.join("t10");
+            bob.send("{\"type\":\"voice-servers\"}");
+            bob.awaitType("voice-joined");
+            alice.send("{\"type\":\"voice-stream-start\"}");
+            bob.await(m -> type(m).equals("voice-servers") && liveEntry(m, "t10", "alice") != null
+                    && liveEntry(m, "t10", "alice").get("live").asBoolean()); // đã live rồi mới watch
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            alice.awaitType("voice-stream-watcher-joined");
+
+            bob.send("{\"type\":\"voice-stream-unwatch\",\"streamer\":\"alice\"}");
+            assertThat(alice.awaitType("voice-stream-watcher-left").get("username").asString()).isEqualTo("bob");
+
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            alice.awaitType("voice-stream-watcher-joined");
+
+            long t0 = System.nanoTime();
+            alice.close();
+            JsonNode ended = bob.awaitType("voice-stream-ended");
+            assertThat(ended.get("streamer").asString()).isEqualTo("alice");
+            // trong grace (1 s) stream KHÔNG bị kết thúc; chỉ kết thúc khi thật sự bị xoá khỏi kênh
+            assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)).isGreaterThanOrEqualTo(900);
+        } finally {
+            alice.close();
+            bob.close();
+        }
+    }
+
+    @Test
+    void watcherLeavingChannelNotifiesStreamer() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            alice.join("t11");
+            alice.awaitType("voice-joined");
+            bob.join("t11");
+            bob.send("{\"type\":\"voice-servers\"}");
+            bob.awaitType("voice-joined");
+            alice.send("{\"type\":\"voice-stream-start\"}");
+            bob.await(m -> type(m).equals("voice-servers") && liveEntry(m, "t11", "alice") != null
+                    && liveEntry(m, "t11", "alice").get("live").asBoolean()); // đã live rồi mới watch
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            alice.awaitType("voice-stream-watcher-joined");
+            bob.send("{\"type\":\"voice-leave\"}");
+            assertThat(alice.awaitType("voice-stream-watcher-left").get("username").asString()).isEqualTo("bob");
+        } finally {
+            alice.close();
+            bob.close();
+        }
     }
 }

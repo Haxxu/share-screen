@@ -6,6 +6,8 @@ import { I18n } from '../../i18n/i18n.service';
 import { ServerMessage, SignalingService } from '../../webrtc/signaling.service';
 import { CLOSE_SESSION_EXPIRED } from '../voice-protocol';
 import { VoiceService } from '../voice.service';
+import { GoLiveDialog } from '../stream/go-live-dialog';
+import { StreamService } from '../stream/stream.service';
 import { ChannelSidebar } from './channel-sidebar';
 import { ServerRail } from './server-rail';
 import { UserPanel } from './user-panel';
@@ -18,8 +20,8 @@ import { VoiceStage } from './voice-stage';
  */
 @Component({
   selector: 'app-shell',
-  providers: [SignalingService, VoiceService],
-  imports: [ServerRail, ChannelSidebar, VoiceStage, UserPanel, VoiceConnectedPanel],
+  providers: [SignalingService, VoiceService, StreamService],
+  imports: [ServerRail, ChannelSidebar, VoiceStage, UserPanel, VoiceConnectedPanel, GoLiveDialog],
   template: `
     <app-server-rail [servers]="voice.servers()" [activeId]="server()?.id" (select)="selectServer($event)" />
     <app-channel-sidebar [server]="server()" (select)="voice.join($event)">
@@ -32,6 +34,9 @@ import { VoiceStage } from './voice-stage';
       }
       <app-voice-stage />
     </div>
+    @if (streams.dialogOpen()) {
+      <app-go-live-dialog />
+    }
   `,
   styles: `
     :host { display: grid; grid-template-columns: 72px 240px 1fr; height: 100vh; overflow: hidden; background: #313338; }
@@ -45,6 +50,7 @@ export class Shell {
   protected readonly i = inject(I18n);
   protected readonly signaling = inject(SignalingService);
   protected readonly voice = inject(VoiceService);
+  protected readonly streams = inject(StreamService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 

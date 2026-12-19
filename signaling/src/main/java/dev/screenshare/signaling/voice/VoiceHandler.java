@@ -7,6 +7,8 @@ import dev.screenshare.signaling.voice.VoiceRegistry.JoinResult;
 import dev.screenshare.signaling.voice.VoiceRegistry.Left;
 import dev.screenshare.signaling.voice.VoiceRegistry.Member;
 import dev.screenshare.signaling.voice.VoiceRegistry.RelayResult;
+import dev.screenshare.signaling.voice.VoiceRegistry.StreamEvent;
+import dev.screenshare.signaling.voice.VoiceRegistry.StreamResult;
 import dev.screenshare.signaling.wire.Incoming;
 import dev.screenshare.signaling.wire.SessionSender;
 import jakarta.annotation.PreDestroy;
@@ -92,6 +94,12 @@ public class VoiceHandler {
             case "voice-join" -> join(session, user, msg);
             case "voice-leave" -> leave(session, user);
             case "voice-state" -> state(session, user, msg);
+            case "voice-stream-start" -> stream(session, registry.startStream(user, session));
+            case "voice-stream-stop" -> stream(session, registry.stopStream(user, session));
+            case "voice-stream-watch" -> stream(session, msg.streamer() == null ? null
+                    : registry.watch(user, session, msg.streamer()));
+            case "voice-stream-unwatch" -> stream(session, msg.streamer() == null ? null
+                    : registry.unwatch(user, session, msg.streamer()));
             default -> error(session, "UNKNOWN_TYPE", "Không hỗ trợ type này");
         }
     }
@@ -117,6 +125,8 @@ public class VoiceHandler {
                     sender.closeQuietly(j.replaced(), REPLACED);
                 }
                 if (j.left() != null) sendLeft(j.left());
+                // Tab mới thay tab cũ: báo stream của tab cũ đã chết cho watcher / streamer liên quan.
+                sendStreamEvents(j.streamEvents());
 
                 Map<String, Object> joined = new LinkedHashMap<>();
                 joined.put("type", "voice-member-joined");
@@ -180,6 +190,23 @@ public class VoiceHandler {
         pushServers();
     }
 
+    // ------------------------------------------------------------------------------------------- stream (Go Live)
+
+    /** result == null: tin thiếu `streamer`. Thứ tự gửi: tin cho streamer/watcher trước, voice-servers push sau. */
+    private void stream(WebSocketSession session, StreamResult result) throws IOException {
+        switch (result) {
+            case null -> error(session, "BAD_MESSAGE", "Thiếu streamer");
+            case StreamResult.NotInChannel r -> error(session, "NOT_IN_CHANNEL", "Chưa ở trong kênh nào");
+            case StreamResult.NotLive r -> error(session, "NOT_LIVE", "Người này không đang stream trong kênh của bạn");
+            case StreamResult.Full r -> error(session, "STREAM_FULL", "Stream đã đủ người xem");
+            case StreamResult.Bad r -> error(session, "BAD_MESSAGE", "Không thể xem chính mình");
+            case StreamResult.Ok ok -> {
+                sendStreamEvents(ok.events());
+                if (ok.changed()) pushServers();
+            }
+        }
+    }
+
     // ------------------------------------------------------------------------------------------- relay
 
     /** offer / answer / ice-candidate giữa hai thành viên cùng kênh. `data` chuyển nguyên văn, không đọc. */
@@ -238,7 +265,30 @@ public class VoiceHandler {
 
     // ------------------------------------------------------------------------------------------- helpers
 
+    /** Tin về stream, gửi TRƯỚC voice-servers push để client thấy sự kiện rồi mới thấy số liệu. */
+    private void sendStreamEvents(List<StreamEvent> events) {
+        for (StreamEvent ev : events) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            switch (ev.kind()) {
+                case WATCHER_JOINED -> {
+                    out.put("type", "voice-stream-watcher-joined");
+                    out.put("username", ev.subject());
+                }
+                case WATCHER_LEFT -> {
+                    out.put("type", "voice-stream-watcher-left");
+                    out.put("username", ev.subject());
+                }
+                case ENDED -> {
+                    out.put("type", "voice-stream-ended");
+                    out.put("streamer", ev.subject());
+                }
+            }
+            sender.sendQuietly(ev.to(), out);
+        }
+    }
+
     private void sendLeft(Left left) {
+        sendStreamEvents(left.streamEvents());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("type", "voice-member-left");
         out.put("channel", left.channel());
@@ -289,6 +339,8 @@ public class VoiceHandler {
             o.put("muted", m.muted());
             o.put("deafened", m.deafened());
             o.put("connected", m.connected());
+            o.put("live", m.live());
+            o.put("watchers", m.watchers());
             out.add(o);
         }
         return out;

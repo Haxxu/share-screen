@@ -287,4 +287,292 @@ class InMemoryVoiceRegistryTest {
             pool.shutdownNow();
         }
     }
+
+    // ------------------------------------------------------------------------------------------- stream (V4)
+
+    private static VoiceRegistry.StreamResult.Ok ok(VoiceRegistry.StreamResult r) {
+        assertThat(r).isInstanceOf(VoiceRegistry.StreamResult.Ok.class);
+        return (VoiceRegistry.StreamResult.Ok) r;
+    }
+
+    private static Member member(VoiceRegistry reg, String channel, String user) {
+        return reg.snapshot().get(channel).stream().filter(m -> m.username().equals(user)).findFirst().orElseThrow();
+    }
+
+    private static List<String> kinds(List<VoiceRegistry.StreamEvent> evs) {
+        return evs.stream().map(e -> e.kind() + ":" + e.subject()).toList();
+    }
+
+    @Test
+    void startStopAreIdempotentAndRequireChannel() {
+        var reg = registry(6);
+        var a = ws();
+        assertThat(reg.startStream("alice", a)).isInstanceOf(VoiceRegistry.StreamResult.NotInChannel.class);
+        reg.join("general", "alice", a, null, null);
+        assertThat(ok(reg.stopStream("alice", a)).changed()).isFalse(); // chưa live: không đổi
+        assertThat(ok(reg.startStream("alice", a)).changed()).isTrue();
+        assertThat(ok(reg.startStream("alice", a)).changed()).isFalse();
+        assertThat(member(reg, "general", "alice").live()).isTrue();
+        assertThat(ok(reg.stopStream("alice", a)).changed()).isTrue();
+        assertThat(member(reg, "general", "alice").live()).isFalse();
+        assertThat(ok(reg.stopStream("alice", a)).changed()).isFalse();
+    }
+
+    @Test
+    void watchRequiresLiveSameChannelAndNotSelf() {
+        var reg = registry(6);
+        var a = ws();
+        var b = ws();
+        var c = ws();
+        reg.join("general", "alice", a, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.join("game", "carol", c, null, null);
+        assertThat(reg.watch("bob", b, "alice")).isInstanceOf(VoiceRegistry.StreamResult.NotLive.class);
+        reg.startStream("alice", a);
+        assertThat(reg.watch("carol", c, "alice")).isInstanceOf(VoiceRegistry.StreamResult.NotLive.class); // khác kênh
+        assertThat(reg.watch("alice", a, "alice")).isInstanceOf(VoiceRegistry.StreamResult.Bad.class);
+        assertThat(reg.watch("bob", b, "nobody")).isInstanceOf(VoiceRegistry.StreamResult.NotLive.class);
+        assertThat(reg.watch("ghost", ws(), "alice")).isInstanceOf(VoiceRegistry.StreamResult.NotInChannel.class);
+        var r = ok(reg.watch("bob", b, "alice"));
+        assertThat(r.changed()).isTrue();
+        assertThat(r.events()).containsExactly(
+                new VoiceRegistry.StreamEvent(VoiceRegistry.StreamEvent.Kind.WATCHER_JOINED, a, "bob"));
+        assertThat(member(reg, "general", "alice").watchers()).isEqualTo(1);
+        var again = ok(reg.watch("bob", b, "alice")); // idempotent
+        assertThat(again.changed()).isFalse();
+        assertThat(again.events()).isEmpty();
+        assertThat(member(reg, "general", "alice").watchers()).isEqualTo(1);
+    }
+
+    @Test
+    void watcherCapIsEnforcedAndFailedSwitchKeepsOldWatch() {
+        var reg = new InMemoryVoiceRegistry(props(6, server("home", "general"))); // cap 3
+        var s = new WebSocketSession[6];
+        for (int i = 0; i < 6; i++) {
+            s[i] = ws();
+            reg.join("general", "u" + i, s[i], null, null);
+        }
+        reg.startStream("u0", s[0]);
+        reg.startStream("u1", s[1]);
+        for (int i = 2; i <= 4; i++) assertThat(ok(reg.watch("u" + i, s[i], "u0")).changed()).isTrue();
+        assertThat(reg.watch("u5", s[5], "u0")).isInstanceOf(VoiceRegistry.StreamResult.Full.class);
+        assertThat(member(reg, "general", "u0").watchers()).isEqualTo(3);
+        // u5 xem u1, rồi muốn đổi sang u0 (đầy) → thất bại và vẫn xem u1
+        ok(reg.watch("u5", s[5], "u1"));
+        assertThat(reg.watch("u5", s[5], "u0")).isInstanceOf(VoiceRegistry.StreamResult.Full.class);
+        assertThat(member(reg, "general", "u1").watchers()).isEqualTo(1);
+    }
+
+    @Test
+    void switchingStreamNotifiesTheOldStreamer() {
+        var reg = registry(6);
+        var a = ws();
+        var b = ws();
+        var c = ws();
+        reg.join("general", "alice", a, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.join("general", "carol", c, null, null);
+        reg.startStream("alice", a);
+        reg.startStream("bob", b);
+        ok(reg.watch("carol", c, "alice"));
+        var r = ok(reg.watch("carol", c, "bob"));
+        assertThat(r.events()).containsExactly(
+                new VoiceRegistry.StreamEvent(VoiceRegistry.StreamEvent.Kind.WATCHER_LEFT, a, "carol"),
+                new VoiceRegistry.StreamEvent(VoiceRegistry.StreamEvent.Kind.WATCHER_JOINED, b, "carol"));
+        assertThat(member(reg, "general", "alice").watchers()).isZero();
+        assertThat(member(reg, "general", "bob").watchers()).isEqualTo(1);
+    }
+
+    @Test
+    void unwatchAndStopNotifyTheRightPeople() {
+        var reg = registry(6);
+        var a = ws();
+        var b = ws();
+        var c = ws();
+        reg.join("general", "alice", a, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.join("general", "carol", c, null, null);
+        reg.startStream("alice", a);
+        ok(reg.watch("bob", b, "alice"));
+        ok(reg.watch("carol", c, "alice"));
+        assertThat(ok(reg.unwatch("bob", b, "nobody")).changed()).isFalse();
+        var u = ok(reg.unwatch("bob", b, "alice"));
+        assertThat(kinds(u.events())).containsExactly("WATCHER_LEFT:bob");
+        assertThat(u.events().get(0).to()).isSameAs(a);
+        assertThat(ok(reg.unwatch("bob", b, "alice")).changed()).isFalse();
+        var stop = ok(reg.stopStream("alice", a));
+        assertThat(kinds(stop.events())).containsExactly("ENDED:alice");
+        assertThat(stop.events().get(0).to()).isSameAs(c); // chỉ carol còn xem
+        // carol đã bị xoá trạng thái xem: stream mới của alice không tự có carol
+        reg.startStream("alice", a);
+        assertThat(member(reg, "general", "alice").watchers()).isZero();
+    }
+
+    @Test
+    void leaveCleansBothRoles() {
+        var reg = registry(6);
+        var a = ws();
+        var b = ws();
+        var c = ws();
+        reg.join("general", "alice", a, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.join("general", "carol", c, null, null);
+        reg.startStream("alice", a);
+        reg.startStream("bob", b);
+        ok(reg.watch("bob", b, "alice")); // bob vừa stream vừa xem alice
+        ok(reg.watch("carol", c, "bob"));
+        var left = reg.leave("bob", b).orElseThrow();
+        // bob là streamer: carol nhận ended; bob là watcher của alice: alice nhận watcher-left
+        assertThat(kinds(left.streamEvents())).containsExactlyInAnyOrder("ENDED:bob", "WATCHER_LEFT:bob");
+        assertThat(left.streamEvents().stream().filter(e -> e.kind() == VoiceRegistry.StreamEvent.Kind.ENDED)
+                .findFirst().orElseThrow().to()).isSameAs(c);
+        assertThat(left.streamEvents().stream().filter(e -> e.kind() == VoiceRegistry.StreamEvent.Kind.WATCHER_LEFT)
+                .findFirst().orElseThrow().to()).isSameAs(a);
+        assertThat(member(reg, "general", "alice").watchers()).isZero();
+    }
+
+    @Test
+    void movingToAnotherChannelCleansUpInLeftEvents() {
+        var reg = registry(6);
+        var a = ws();
+        var b = ws();
+        reg.join("general", "alice", a, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.startStream("alice", a);
+        ok(reg.watch("bob", b, "alice"));
+        var moved = joined(reg.join("game", "alice", a, null, null));
+        assertThat(moved.left()).isNotNull();
+        assertThat(kinds(moved.left().streamEvents())).containsExactly("ENDED:alice");
+        assertThat(moved.left().streamEvents().get(0).to()).isSameAs(b);
+        assertThat(member(reg, "game", "alice").live()).isFalse();
+        // bob (watcher) chuyển kênh khi đang xem
+        reg.join("general", "carol", ws(), null, null);
+        reg.join("general", "alice", a, null, null);
+        reg.startStream("alice", a);
+        ok(reg.watch("bob", b, "alice"));
+        var moved2 = joined(reg.join("game", "bob", b, null, null));
+        assertThat(kinds(moved2.left().streamEvents())).containsExactly("WATCHER_LEFT:bob");
+        assertThat(moved2.left().streamEvents().get(0).to()).isSameAs(a);
+    }
+
+    @Test
+    void replacementByNewTabEndsStreamAndWatching() {
+        var reg = registry(6);
+        var a1 = ws();
+        var a2 = ws();
+        var b = ws();
+        var c1 = ws();
+        var c2 = ws();
+        reg.join("general", "alice", a1, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.join("general", "carol", c1, null, null);
+        reg.startStream("alice", a1);
+        ok(reg.watch("bob", b, "alice"));
+        ok(reg.watch("carol", c1, "alice"));
+        var j = joined(reg.join("general", "alice", a2, null, null)); // tab mới thay tab cũ
+        assertThat(j.replaced()).isSameAs(a1);
+        assertThat(j.streamEvents()).hasSize(2);
+        assertThat(kinds(j.streamEvents())).containsOnly("ENDED:alice");
+        assertThat(member(reg, "general", "alice").live()).isFalse();
+        // carol (watcher) bị thay bởi tab mới: alice không còn live nên không có gì để báo, và carol hết xem
+        reg.startStream("alice", a2);
+        ok(reg.watch("bob", b, "alice"));
+        ok(reg.watch("carol", c1, "alice"));
+        var j2 = joined(reg.join("general", "carol", c2, null, null));
+        assertThat(kinds(j2.streamEvents())).containsExactly("WATCHER_LEFT:carol");
+        assertThat(j2.streamEvents().get(0).to()).isSameAs(a2);
+    }
+
+    @Test
+    void graceKeepsStreamAndExpiryEndsIt() {
+        var reg = registry(6);
+        var a1 = ws();
+        var a2 = ws();
+        var b = ws();
+        reg.join("general", "alice", a1, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.startStream("alice", a1);
+        ok(reg.watch("bob", b, "alice"));
+        var d = reg.detach("alice", a1).orElseThrow();
+        assertThat(member(reg, "general", "alice").live()).isTrue();
+        assertThat(member(reg, "general", "alice").watchers()).isEqualTo(1);
+        // trong grace người mới không xem được (streamer không nhận watcher-joined)
+        reg.join("general", "carol", ws(), null, null);
+        // rejoin trong grace giữ nguyên live + watchers, không có sự kiện dọn
+        var j = joined(reg.join("general", "alice", a2, null, null));
+        assertThat(j.replaced()).isNull();
+        assertThat(j.streamEvents()).isEmpty();
+        assertThat(member(reg, "general", "alice").live()).isTrue();
+        assertThat(member(reg, "general", "alice").watchers()).isEqualTo(1);
+        assertThat(reg.expire("alice", d.generation())).isEmpty();
+        // rớt lần nữa rồi hết hạn: watcher nhận ended
+        var d2 = reg.detach("alice", a2).orElseThrow();
+        var left = reg.expire("alice", d2.generation()).orElseThrow();
+        assertThat(kinds(left.streamEvents())).containsExactly("ENDED:alice");
+        assertThat(left.streamEvents().get(0).to()).isSameAs(b);
+    }
+
+    @Test
+    void watcherInGraceStaysWatcherUntilExpiry() {
+        var reg = registry(6);
+        var a = ws();
+        var b = ws();
+        reg.join("general", "alice", a, null, null);
+        reg.join("general", "bob", b, null, null);
+        reg.startStream("alice", a);
+        ok(reg.watch("bob", b, "alice"));
+        var d = reg.detach("bob", b).orElseThrow();
+        assertThat(member(reg, "general", "alice").watchers()).isEqualTo(1);
+        var left = reg.expire("bob", d.generation()).orElseThrow();
+        assertThat(kinds(left.streamEvents())).containsExactly("WATCHER_LEFT:bob");
+        assertThat(left.streamEvents().get(0).to()).isSameAs(a);
+        assertThat(member(reg, "general", "alice").watchers()).isZero();
+        // streamer đang grace: người mới không xem được (không có ai nhận watcher-joined)
+        reg.join("general", "bob", b, null, null);
+        ok(reg.watch("bob", b, "alice"));
+        reg.detach("alice", a);
+        var dv = ws();
+        reg.join("general", "dave", dv, null, null);
+        assertThat(reg.watch("dave", dv, "alice")).isInstanceOf(VoiceRegistry.StreamResult.NotLive.class);
+    }
+
+    @Test
+    void sixWatchersRacingForCapOfThreeExactlyThreeWin() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        try {
+            for (int round = 0; round < 50; round++) {
+                var reg = new InMemoryVoiceRegistry(props(7, server("home", "general"))); // cap 3
+                var streamer = ws();
+                reg.join("general", "streamer", streamer, null, null);
+                reg.startStream("streamer", streamer);
+                var sessions = new WebSocketSession[6];
+                for (int i = 0; i < 6; i++) {
+                    sessions[i] = ws();
+                    reg.join("general", "w" + i, sessions[i], null, null);
+                }
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<VoiceRegistry.StreamResult>> futures = new ArrayList<>();
+                for (int i = 0; i < 6; i++) {
+                    final int n = i;
+                    futures.add(pool.submit(() -> {
+                        go.await();
+                        return reg.watch("w" + n, sessions[n], "streamer");
+                    }));
+                }
+                go.countDown();
+                int okCount = 0;
+                int full = 0;
+                for (var f : futures) {
+                    var r = f.get();
+                    if (r instanceof VoiceRegistry.StreamResult.Ok) okCount++;
+                    if (r instanceof VoiceRegistry.StreamResult.Full) full++;
+                }
+                assertThat(okCount).as("round %d", round).isEqualTo(3);
+                assertThat(full).isEqualTo(3);
+                assertThat(member(reg, "general", "streamer").watchers()).isEqualTo(3);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

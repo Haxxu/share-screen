@@ -13,10 +13,45 @@ import org.springframework.web.socket.WebSocketSession;
 public interface VoiceRegistry {
 
     /** Ảnh chụp bất biến của một thành viên. connected=false: WebSocket đã rớt, đang trong thời gian chờ (grace). */
-    record Member(String username, boolean muted, boolean deafened, boolean connected) {}
+    record Member(String username, boolean muted, boolean deafened, boolean connected, boolean live, int watchers) {
+        /** Thành viên không stream (live=false, watchers=0). */
+        public Member(String username, boolean muted, boolean deafened, boolean connected) {
+            this(username, muted, deafened, connected, false, 0);
+        }
+    }
 
-    /** Một người đã rời kênh, kèm những session cần được báo (các thành viên còn lại đang kết nối). */
-    record Left(String channel, String username, List<WebSocketSession> recipients) {}
+    /**
+     * Một tin liên quan tới stream cần gửi SAU khi nhả khoá. subject: WATCHER_JOINED/WATCHER_LEFT → username người
+     * xem; ENDED → username người stream. Registry không biết dạng tin trên dây, handler tự dựng.
+     */
+    record StreamEvent(Kind kind, WebSocketSession to, String subject) {
+        public enum Kind { WATCHER_JOINED, WATCHER_LEFT, ENDED }
+    }
+
+    /**
+     * Một người đã rời kênh, kèm những session cần được báo (các thành viên còn lại đang kết nối).
+     * streamEvents: dọn stream của người này (cả vai người stream lẫn người xem) trong cùng bước atomic.
+     */
+    record Left(String channel, String username, List<WebSocketSession> recipients, List<StreamEvent> streamEvents) {
+        public Left(String channel, String username, List<WebSocketSession> recipients) {
+            this(channel, username, recipients, List.of());
+        }
+    }
+
+    /** Kết quả các thao tác stream (voice-stream-*). */
+    sealed interface StreamResult {
+        record NotInChannel() implements StreamResult {}
+
+        record NotLive() implements StreamResult {}
+
+        record Full() implements StreamResult {}
+
+        /** Tin sai ngữ nghĩa (vd: tự xem chính mình). */
+        record Bad() implements StreamResult {}
+
+        /** @param changed có đổi trạng thái thật không (false = idempotent) → chỉ khi true mới push voice-servers */
+        record Ok(boolean changed, List<StreamEvent> events) implements StreamResult {}
+    }
 
     sealed interface JoinResult {
         record NotFound() implements JoinResult {}
@@ -29,9 +64,11 @@ public interface VoiceRegistry {
          * @param replaced   session CŨ của cùng username vẫn đang mở (người này vào từ tab khác) → phải đóng 4001
          * @param left       kênh cũ vừa rời (nếu đang ở kênh khác), để báo voice-member-left
          * @param idempotent cùng session vào lại đúng kênh đang ở: chỉ gửi lại voice-joined
+         * @param streamEvents tab mới thay tab cũ → stream (cả hai vai) của tab cũ bị dọn, cần báo người liên quan
          */
         record Joined(String channel, Member self, List<Member> others, List<WebSocketSession> recipients,
-                WebSocketSession replaced, Left left, boolean idempotent) implements JoinResult {}
+                WebSocketSession replaced, Left left, boolean idempotent, List<StreamEvent> streamEvents)
+                implements JoinResult {}
     }
 
     sealed interface RelayResult {
@@ -59,6 +96,18 @@ public interface VoiceRegistry {
 
     /** Hết grace: chỉ xoá nếu thành viên VẪN là bản disconnected đó (chưa vào lại, chưa bị thay). */
     Optional<Left> expire(String username, long generation);
+
+    /** Bắt đầu stream trong kênh hiện tại. Idempotent. */
+    StreamResult startStream(String username, WebSocketSession session);
+
+    /** Kết thúc stream của chính mình. Idempotent (không live thì Ok không đổi). */
+    StreamResult stopStream(String username, WebSocketSession session);
+
+    /** Xem stream của streamer: atomic kiểm tra live + cùng kênh + sức chứa, và bỏ stream đang xem trước đó. */
+    StreamResult watch(String username, WebSocketSession session, String streamer);
+
+    /** Thôi xem. Idempotent. */
+    StreamResult unwatch(String username, WebSocketSession session, String streamer);
 
     Optional<StateChange> setState(String username, WebSocketSession session, boolean muted, boolean deafened);
 

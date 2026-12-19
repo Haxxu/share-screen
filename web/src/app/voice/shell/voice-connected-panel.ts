@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
 import { VoiceService } from '../voice.service';
+import { StreamService } from '../stream/stream.service';
 
 /** Chỉ hiện khi đang ở trong kênh: trạng thái nối, tên kênh, ping, Chia sẻ màn hình, Ngắt kết nối. */
 @Component({
@@ -12,7 +13,7 @@ import { VoiceService } from '../voice.service';
         <div class="state" [class.warn]="voice.phase() !== 'joined'">● {{ i.t(voice.phase() === 'joined' ? 'voice.connected' : 'voice.connecting') }}</div>
         <div class="sub">{{ voice.channelName() }}@if (voice.pingMs() != null) { · {{ voice.pingMs() }} ms }</div>
       </div>
-      <button class="ib" (click)="share()" [title]="i.t('voice.share')" [attr.aria-label]="i.t('voice.share')">🖥</button>
+      <button class="ib" [class.on]="streams.live()" (click)="share()" [title]="i.t(streams.live() ? 'stream.stop' : 'voice.share')" [attr.aria-label]="i.t(streams.live() ? 'stream.stop' : 'voice.share')">🖥</button>
       <button class="ib end" (click)="voice.leave()" [title]="i.t('voice.disconnect')" [attr.aria-label]="i.t('voice.disconnect')">📞</button>
     }
   `,
@@ -26,14 +27,17 @@ import { VoiceService } from '../voice.service';
     .ib { width: 32px; height: 32px; padding: 0; background: transparent; font-size: 17px; }
     .ib:hover { background: #35373c; }
     .end:hover { background: #ed4245; }
+    .on { background: #ed4245; }
   `,
 })
 export class VoiceConnectedPanel {
   protected readonly i = inject(I18n);
   protected readonly voice = inject(VoiceService);
+  protected readonly streams = inject(StreamService);
 
-  /** V1b: mở trang Share cũ ở tab mới. V4 sẽ thay bằng Go Live ngay trong kênh. */
+  /** V4: đang live → dừng phát; chưa → mở hộp thoại Go Live (thay cho việc mở /share ở tab mới như V1b). */
   protected share(): void {
-    window.open('/share', '_blank', 'noopener');
+    if (this.streams.live()) this.streams.stop();
+    else this.streams.openDialog();
   }
 }

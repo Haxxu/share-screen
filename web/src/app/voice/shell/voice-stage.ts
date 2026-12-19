@@ -3,11 +3,14 @@ import { I18n } from '../../i18n/i18n.service';
 import { Avatar } from '../avatar/avatar';
 import { RosterEntry, VoiceService } from '../voice.service';
 import { AudioSettingsService } from '../audio-settings.service';
+import { StreamService } from '../stream/stream.service';
+import { StreamTile } from '../stream/stream-tile';
+import { StreamView } from '../stream/stream-view';
 
 /** Vùng chính: avatar lớn của mọi người trong kênh mình đang ở, kèm trạng thái kết nối và chỉnh âm lượng từng người. */
 @Component({
   selector: 'app-voice-stage',
-  imports: [Avatar],
+  imports: [Avatar, StreamTile, StreamView],
   template: `
     <header>
       @if (voice.currentChannel(); as c) {
@@ -34,16 +37,37 @@ import { AudioSettingsService } from '../audio-settings.service';
             <p class="muted">{{ i.t('voice.stage.pick') }}</p>
           }
         </div>
+      } @else if (streams.watching()) {
+        <div class="watchbox">
+          <app-stream-view />
+          <div class="strip">
+            @for (m of voice.roster(); track m.username) {
+              <div class="chip" [class.dim]="dim(m)">
+                <app-avatar [username]="m.username" [size]="36" [speaking]="m.speaking" [muted]="m.muted" [deafened]="m.deafened" />
+                <span>{{ m.username }}</span>
+                @if (isLive(m)) {
+                  <span class="mini-live">LIVE</span>
+                  @if (!m.isMe && m.username !== streams.watching()) {
+                    <button type="button" class="mini-watch" (click)="streams.watch(m.username)" [disabled]="streams.isFull(m.username, m.watchers)">{{ i.t('stream.watch') }}</button>
+                  }
+                }
+              </div>
+            }
+          </div>
+        </div>
       } @else {
         <div class="grid">
           @for (m of voice.roster(); track m.username) {
-            <div class="tile" [class.dim]="dim(m)" [class.me]="m.isMe" (click)="open($event, m)">
+            <div class="tile" [class.dim]="dim(m)" [class.me]="m.isMe" [class.wide]="isLive(m)" (click)="open($event, m)">
               <app-avatar [username]="m.username" [size]="96" [speaking]="m.speaking" [muted]="m.muted" [deafened]="m.deafened" />
               <div class="name">{{ m.username }}</div>
               @if (!m.isMe && m.status !== 'connected') {
                 <div class="st" [class.bad]="m.status === 'failed'">{{ i.t('voice.peer.' + m.status) }}</div>
               } @else if (!m.connected) {
                 <div class="st">{{ i.t('voice.peer.reconnecting') }}</div>
+              }
+              @if (isLive(m)) {
+                <app-stream-tile [m]="m" />
               }
               @if (selected() === m.username) {
                 <div class="pop" (click)="$event.stopPropagation()">
@@ -71,6 +95,14 @@ import { AudioSettingsService } from '../audio-settings.service';
     .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 20px; border-radius: 8px; cursor: pointer; min-width: 140px; }
     .tile:not(.me):hover { background: #2b2d31; }
     .tile.dim app-avatar { opacity: 0.45; }
+    .tile.wide { min-width: 300px; max-width: 360px; background: #2b2d31; border: 1px solid #ed4245; }
+    .watchbox { width: 100%; align-self: flex-start; display: flex; flex-direction: column; gap: 12px; }
+    .strip { display: flex; flex-wrap: wrap; gap: 12px; }
+    .chip { display: flex; align-items: center; gap: 8px; background: #2b2d31; border-radius: 20px; padding: 4px 12px 4px 4px; font-size: 14px; }
+    .chip.dim { opacity: 0.5; }
+    .mini-live { background: #ed4245; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 3px; }
+    .mini-watch { background: #23a559; padding: 2px 8px; font-size: 12px; }
+    .mini-watch:disabled { background: #404249; }
     .name { font-weight: 600; }
     .st { font-size: 12px; color: #f0b232; }
     .st.bad { color: #ed4245; }
@@ -83,7 +115,13 @@ export class VoiceStage {
   protected readonly i = inject(I18n);
   protected readonly voice = inject(VoiceService);
   private readonly cfg = inject(AudioSettingsService);
+  protected readonly streams = inject(StreamService);
   protected readonly selected = signal<string | null>(null);
+
+  /** Của mình: lấy từ trạng thái cục bộ cho tức thì; của người khác: từ danh sách server. */
+  protected isLive(m: RosterEntry): boolean {
+    return m.isMe ? this.streams.live() : !!m.live;
+  }
 
   protected dim(m: RosterEntry): boolean {
     return !m.connected || (!m.isMe && m.status !== 'connected');

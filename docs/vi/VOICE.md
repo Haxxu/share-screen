@@ -247,7 +247,7 @@ Mọi tin đi qua `/ws` hiện có, cùng luật (JSON, tối đa 64 KB, kiểm 
 | `voice-leave` | C → B | – | Như đóng WebSocket, nhưng không có thời gian chờ |
 | `voice-stream-start` | C → B | – | V4. Chỉ thành viên của channel. Idempotent. Mọi người nhận `voice-servers` mới (badge LIVE). Có tiền tố `voice-` để không bao giờ đụng với `stream-started` của Room |
 | `voice-stream-stop` | C → B | – | V4. Kết thúc stream; người xem nhận `voice-stream-ended` |
-| `voice-stream-watch` | C → B | `streamer` | V4. Kiểm tra giới hạn atomic (`voice.max-stream-watchers`, mặc định 3) → `STREAM_FULL`, hoặc người stream nhận `voice-stream-watcher-joined` |
+| `voice-stream-watch` | C → B | `streamer` | V4. Kiểm tra giới hạn atomic (`voice.max-stream-watchers`, mặc định 3) → `STREAM_FULL`, hoặc người stream nhận `voice-stream-watcher-joined`. Người stream đang trong thời gian chờ (`connected:false`) không nhận người xem mới → `NOT_LIVE` (không ai gửi offer được); người đang xem vẫn xem tiếp. Xem stream khác thì tự bỏ stream trước. `voice-joined.members[]` cũng có `live`/`watchers` |
 | `voice-stream-unwatch` | C → B | `streamer` | V4. Người stream nhận `voice-stream-watcher-left` và đóng kết nối đó |
 | `voice-stream-watcher-joined` / `voice-stream-watcher-left` | B → người stream | `username` | V4. **Người stream gửi offer** cho người xem mới (ai sở hữu track thì offer, như D8) |
 | `voice-stream-ended` | B → người xem | `streamer` | V4. Quay lại lưới avatar |

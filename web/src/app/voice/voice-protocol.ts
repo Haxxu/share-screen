@@ -10,6 +10,10 @@ export interface VoiceMember {
   deafened: boolean;
   /** false trong thời gian ân hạn (rớt mạng ngắn). */
   connected: boolean;
+  /** V4: đang Go Live. Server luôn gửi; để optional cho phần code dựng VoiceMember cục bộ. */
+  live?: boolean;
+  /** V4: số người đang xem stream của người này. */
+  watchers?: number;
 }
 
 export interface VoiceChannelInfo {
@@ -61,7 +65,7 @@ export const VOICE_PC = 'voice';
 export type PeerStatus = 'connecting' | 'connected' | 'reconnecting' | 'failed';
 
 /** Mã lỗi voice mà UI dịch được (messages.ts: err.<CODE>). */
-export const VOICE_ERROR_CODES = ['CHANNEL_FULL', 'CHANNEL_NOT_FOUND', 'NOT_IN_CHANNEL', 'NO_TARGET'] as const;
+export const VOICE_ERROR_CODES = ['CHANNEL_FULL', 'CHANNEL_NOT_FOUND', 'NOT_IN_CHANNEL', 'NO_TARGET', 'NOT_LIVE', 'STREAM_FULL'] as const;
 
 /** Mọi tin voice từ server → client (gộp vào ServerMessage ở signaling.service). */
 export type VoiceServerMessage =
@@ -70,4 +74,31 @@ export type VoiceServerMessage =
   | VoiceJoinedMessage
   | VoiceMemberJoinedMessage
   | VoiceMemberLeftMessage
-  | VoiceStateMessage;
+  | VoiceStateMessage
+  | VoiceStreamMessage;
+
+// ---------- V4: Go Live ----------
+
+/** Tên kết nối stream trong data.pc: mỗi stream một tên theo người phát, hai chiều dùng CÙNG giá trị. */
+export const STREAM_PC_PREFIX = 'stream:';
+export function streamPc(streamer: string): string {
+  return STREAM_PC_PREFIX + streamer;
+}
+/** Số người xem tối đa mỗi stream (khớp voice.max-stream-watchers của server, VD17). Chỉ để tắt nút sớm; server mới là bên quyết. */
+export const MAX_STREAM_WATCHERS = 3;
+
+/** Tới người PHÁT: có người muốn xem → tạo peer sendonly và OFFER cho họ (chủ track gửi offer, D8). */
+export interface VoiceStreamWatcherJoined {
+  type: 'voice-stream-watcher-joined';
+  username: string;
+}
+export interface VoiceStreamWatcherLeft {
+  type: 'voice-stream-watcher-left';
+  username: string;
+}
+/** Tới người XEM: stream đã kết thúc → đóng, về lưới avatar. */
+export interface VoiceStreamEnded {
+  type: 'voice-stream-ended';
+  streamer: string;
+}
+export type VoiceStreamMessage = VoiceStreamWatcherJoined | VoiceStreamWatcherLeft | VoiceStreamEnded;
