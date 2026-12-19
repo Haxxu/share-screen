@@ -98,6 +98,7 @@ Set them in `signaling/secrets.properties` or as environment variables (`SIGNALI
 | [docs/7D.md](docs/7D.md) | **The "7 Đ + Simplicity" framework** (Measure, Read/Write, Wait, Duplicate, Failure, Crowd, Correctness, Simplicity) and how each question led to real decisions here |
 | [docs/DESIGN.md](docs/DESIGN.md) | Requirements, back-of-envelope, diagrams, protocol, 8 decisions with trade-offs, failure modes |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 7-stage roadmap: what to build · what to review · what to learn · how to break it |
+| [docs/VOICE.md](docs/VOICE.md) | Next feature (proposed): Discord-style voice channels for 2–5 people, in the same app |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms: SDP, ICE, STUN/TURN, NAT, SFU, jitter, backoff… |
 | [docs/measurements.md](docs/measurements.md) | Real numbers: speed tests, `getStats()` before and after each optimisation (Vietnamese) |
 | [docs/JOURNAL.md](docs/JOURNAL.md) | Learning journal (Vietnamese) |

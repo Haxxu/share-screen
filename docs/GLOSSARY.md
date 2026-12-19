@@ -55,6 +55,30 @@ Each entry: short meaning · where it shows up in this project · stage.
 | **Simulcast** | Sending several quality versions at once so an SFU can pick one per viewer | Later | 7 |
 | **HLS** | Video split into small files served via CDN. Scales enormously, 2–10 s latency | Not used (D1) | 8 |
 
+## Voice
+
+| Term | Meaning | In this project | Stage |
+|---|---|---|---|
+| **`getUserMedia`** | API that asks permission to use the microphone (or camera). Takes constraints such as `deviceId`, `echoCancellation` | Mic in voice channels | V0 |
+| **AEC / NS / AGC** | Acoustic echo cancellation (removes your speakers' sound from your mic) / noise suppression / automatic gain control | Chrome's built-in versions, switchable in settings (VD8) | V0 |
+| **Opus** | The audio codec WebRTC uses: good from ~16 kbps voice up to 128+ kbps music | ~32 kbps mono for voice, 128 kbps stereo for screen-share audio | V0 |
+| **Jitter buffer** | The receiver holds packets briefly to play them evenly despite jitter. Bigger = smoother but later | `jitterBufferDelay` in the latency budget | V0 |
+| **Packet loss concealment** | The decoder invents plausible audio for lost packets | `concealedSamples` in `getStats()` | V0 |
+| **Mouth-to-ear latency** | From speaking to the other person hearing it. < 150 ms good, > 400 ms people talk over each other | Target < 200 ms | V0 |
+| **Mesh** | Every participant connects directly to every other one: n(n−1)/2 connections | Voice channels up to ~6 people (VD2) | V2 |
+| **Perfect negotiation** | A WebRTC pattern where one side is "polite" and yields when both send offers (glare) | Not needed: the newcomer always offers (VD5) | V2 |
+| **`replaceTrack`** | Swap the track a sender sends without renegotiating | Changing the microphone mid-call | V1 |
+| **`setSinkId`** | Choose which output device an audio element or `AudioContext` plays to | Output device setting | V1 |
+| **Mute vs deafen** | Mute: others cannot hear you. Deafen: you cannot hear others (and are muted too) | 🎙️ and 🎧 buttons | V1 |
+| **Autoplay policy** | Browsers block sound until the user has interacted with the page | "Click to rejoin" after a reload | V1 |
+| **`getSynchronizationSources`** | Per-receiver info including the current `audioLevel` of the incoming audio | Speaking indicator, computed locally (VD9) | V2 |
+| **RNNoise** | A small neural-network noise suppressor, runs in the browser via WASM | Later, only if built-in NS is not enough | Later |
+| **Transceiver** | A send+receive pair for one media line in a peer connection, with a `direction` (`sendrecv`, `recvonly`…) | V0 spike: both sides' mics on one transceiver, no renegotiation | V0 |
+| **Voice Activity / noise gate** | Transmit only while the input level is above a threshold (the "input sensitivity") | Default input mode, like Discord (VD15) | V2 |
+| **Hang time** | How long a gate stays open after the level drops, so word endings are not cut | ~300 ms for Voice Activity | V2 |
+| **Push to Talk (PTT)** | Transmit only while a key is held, with a release delay. Browsers only see keys while the page has focus | Switch in settings (VD15); releases on `blur` | V2 |
+| **Go Live / opt-in fan-out** | One member streams; others choose to watch. Each watcher is one more send (and, in P2P, one more encode) | Discord-style streams, capped at 3 watchers (VD17) | V4 |
+
 ## Backend / system design
 
 | Term | Meaning | In this project | Stage |
@@ -71,3 +95,11 @@ Each entry: short meaning · where it shows up in this project · stage.
 | **Timing attack** | Guessing a secret by measuring how long a comparison takes | Passwords compared with `MessageDigest.isEqual` | 5 |
 | **Heuristic caching** | Browsers guess a cache lifetime when there is no `Cache-Control` | Old `index.html` cached for years → `no-cache` | 4 |
 | **Job Object** | A Windows feature that kills a group of processes together | Closing the start window kills Spring Boot and cloudflared | 5 |
+| **BCrypt** | A password hash that is slow on purpose (cost factor) and salted, so stolen hashes are expensive to guess | Account lines in `secrets.properties` (VD10) | V1a |
+| **HMAC-signed token** | Data + a keyed signature: the server can verify it later without storing it | Stateless session token that survives restarts (VD13) | V1a |
+| **Stateful vs stateless session** | The server remembers each session in a table, or the client carries a signed proof. Stateless survives restarts but is harder to revoke one by one | Chosen: stateless (VD13) | V1a |
+| **HttpOnly cookie** | A cookie JavaScript cannot read, only the browser sends it | Session cookie: an XSS bug cannot steal it (VD14) | V1a |
+| **CSRF / `SameSite`** | Another site making your browser send a request with your cookies / a cookie flag that stops that | `SameSite=Strict` on the session cookie | V1a |
+| **Cross-site WebSocket hijacking** | CSRF for WebSockets: another site opens a WebSocket to our server and the browser attaches the cookie | Blocked by the Origin check on `/ws` | V1a |
+| **Username enumeration** | Learning which usernames exist from different errors or response times | Same error + dummy BCrypt hash for unknown users | V1a |
+| **Atomic rename** | Write a new file next to the old one, then rename it over the old one in one step, so a crash leaves either the old or the new file, never half of one | Display names in `data/profiles.json` (VD18) | V5 |

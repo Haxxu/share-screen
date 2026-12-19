@@ -24,7 +24,9 @@ The first round of requirements quickly grew into a "mini Discord" (10 viewers, 
 | Packaging | Manual | One-click script | Docker if more processes appear |
 | Viewer devices | Desktop Chrome | + Android Chrome | |
 
-**Out of scope:** recording · text chat · viewer-selected resolution (needs SFU + simulcast) · sharing from a phone · user accounts.
+**Next feature track: voice channels** (2–5 people, username/password login with accounts in config, Discord-like UI, mute/deafen, device selection, noise suppression), designed in [VOICE.md](VOICE.md). Screen sharing as described here is unchanged by it; "Go Live" from a voice channel (stage V4) reuses the Room flow. D4 ("no accounts") still holds for screen-share guests; voice adds config-file accounts (VD10).
+
+**Out of scope:** recording · text chat (after voice, see [VOICE.md §12](VOICE.md#12-later-text-chat-only-sketched)) · viewer-selected resolution (needs SFU + simulcast) · sharing from a phone · user accounts for screen sharing (voice has config-file accounts, VD10).
 
 ---
 

@@ -98,6 +98,7 @@ Mở `http://localhost:47080/share`. Chạy jar **từ thư mục gốc** để 
 | [docs/DESIGN.md](docs/vi/DESIGN.md) | Requirements, back-of-envelope, sơ đồ, protocol, 8 quyết định + trade-off, failure modes |
 | [docs/ROADMAP.md](docs/vi/ROADMAP.md) | Lộ trình 7 giai đoạn: làm gì · review gì · học gì · tự phá gì |
 | [docs/measurements.md](docs/measurements.md) | Số đo thật: speed test, `getStats()` trước và sau mỗi lần tối ưu |
+| [docs/VOICE.md](docs/vi/VOICE.md) | Tính năng tiếp theo (đề xuất): voice channel kiểu Discord cho 2–5 người, chung app |
 | [docs/GLOSSARY.md](docs/vi/GLOSSARY.md) | Thuật ngữ: SDP, ICE, STUN/TURN, NAT, SFU, jitter, backoff… |
 | [docs/JOURNAL.md](docs/JOURNAL.md) | Nhật ký học |
 | [CLAUDE.md](CLAUDE.md) | Hướng dẫn cho AI mentor (project được làm cùng Claude theo kiểu mentor, không phải viết hộ) |
