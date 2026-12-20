@@ -233,6 +233,10 @@ export const VI = {
   'stream.echoWarn':
     '⚠️ Âm thanh: <b>toàn hệ thống</b>. Có cả <b>giọng các thành viên trong kênh này</b> → họ sẽ nghe lại giọng mình (vọng). Đã tắt gửi âm thanh mặc định, bạn có thể bật lại bên dưới.',
   'stream.echoShort': '⚠️ Âm thanh hệ thống có cả giọng mọi người trong kênh → họ sẽ nghe vọng. Nên tắt âm thanh hoặc share một tab/cửa sổ.',
+  'stream.ownAudioRemoved': '✅ Giọng kênh voice đã được loại khỏi âm thanh chia sẻ (Chrome restrictOwnAudio): người xem sẽ không nghe vọng.',
+  'stream.echoFixes':
+    'Cách sửa: <b>share một tab</b> thay vì cả màn hình; hoặc vào <b>⚙ Cài đặt → Thiết bị đầu ra</b> chọn tai nghe <b>không phải thiết bị mặc định của Windows</b> (chụp âm thanh hệ thống chỉ ghi thiết bị mặc định).',
+  'stream.restrictUnsupported': 'Chrome này chưa hỗ trợ restrictOwnAudio nên không tự loại được giọng kênh voice.',
   'stream.watchers': 'Số người đang xem',
   'stream.youAreLive': 'Bạn đang live',
   'stream.noWatchers': 'Chưa ai xem. Mọi người tự bấm "Xem stream".',
@@ -273,6 +277,12 @@ export const VI = {
   'pstats.conceal': 'Che lấp (PLC)',
   'pstats.in': 'Nhận',
   'pstats.out': 'Gửi',
+  'voice.back': 'Quay lại danh sách kênh',
+  'voice.muteForMe': 'Tắt tiếng người này (chỉ với tôi)',
+  'voice.unmuteForMe': 'Bật lại tiếng người này',
+  'voice.mutedForMe': 'Đã tắt tiếng (chỉ với bạn)',
+  'voice.joinToAdjust': 'Vào kênh này để chỉnh âm lượng từng người',
+  'voice.memberMenu': 'Chỉnh âm lượng và tuỳ chọn của người này',
 } as const;
 
 export type MessageKey = keyof typeof VI;
@@ -497,6 +507,10 @@ export const EN: Record<MessageKey, string> = {
   'stream.echoWarn':
     '⚠️ Audio: <b>whole system</b>. It includes <b>the voices of everyone in this channel</b> → they would hear themselves echoed. Sending audio is off by default; you can turn it on below.',
   'stream.echoShort': '⚠️ System audio contains everyone\'s voice in the channel → they will hear an echo. Turn audio off or share a tab/window instead.',
+  'stream.ownAudioRemoved': '✅ The voice channel is removed from the shared audio (Chrome restrictOwnAudio): viewers will not hear an echo.',
+  'stream.echoFixes':
+    'Fixes: <b>share a tab</b> instead of the whole screen; or in <b>⚙ Settings → Output device</b> pick headphones that are <b>not the Windows default device</b> (system-audio capture only records the default device).',
+  'stream.restrictUnsupported': 'This Chrome does not support restrictOwnAudio, so it cannot remove the voice channel automatically.',
   'stream.watchers': 'Watching now',
   'stream.youAreLive': 'You are live',
   'stream.noWatchers': 'Nobody is watching yet. Members opt in with "Watch Stream".',
@@ -537,4 +551,10 @@ export const EN: Record<MessageKey, string> = {
   'pstats.conceal': 'Concealment (PLC)',
   'pstats.in': 'Inbound',
   'pstats.out': 'Outbound',
+  'voice.back': 'Back to channel list',
+  'voice.muteForMe': 'Mute this person (only for me)',
+  'voice.unmuteForMe': 'Unmute this person',
+  'voice.mutedForMe': 'Muted (only for you)',
+  'voice.joinToAdjust': 'Join this channel to change per-person volume',
+  'voice.memberMenu': 'Volume and options for this person',
 };

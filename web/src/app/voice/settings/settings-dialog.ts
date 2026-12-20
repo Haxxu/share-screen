@@ -131,6 +131,20 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
     input[type=range] { width: 100%; }
     .bar { height: 100%; background: #23a559; transition: width 0.06s linear; }
     p { margin: 0; }
+    /* Điện thoại: bottom sheet (full rộng, trượt lên, bo góc trên, cuộn nội dung). Menu bên trái thành thanh tab ngang. */
+    @media (max-width: 700px) {
+      .overlay { align-items: flex-end; }
+      .dlg { flex-direction: column; width: 100%; height: auto; max-height: 85vh; border-radius: 16px 16px 0 0; animation: sheet-up 0.18s ease-out; }
+      aside { width: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 56px 8px 8px; overflow-x: auto; }
+      aside h2 { display: none; }
+      aside button { min-height: 44px; padding: 6px 14px; white-space: nowrap; }
+      .content { min-height: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+      .x { top: 0; right: 0; min-width: 44px; min-height: 44px; font-size: 18px; }
+      select, .txt { min-height: 44px; font-size: 16px; }
+      .pri { min-height: 44px; }
+    }
+    @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    @media (prefers-reduced-motion: reduce) { .dlg { animation: none !important; } }
   `,
 })
 export class SettingsDialog {

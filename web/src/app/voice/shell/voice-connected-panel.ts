@@ -16,9 +16,14 @@ import { PeerStatsPanel } from './peer-stats-panel';
         <div class="sub">{{ voice.channelName() }}@if (voice.pingMs() != null) { · <button type="button" class="ping" (click)="statsOpen.set(!statsOpen())" [title]="i.t('pstats.open')">{{ voice.pingMs() }} ms</button> }</div>
       </div>
       @if (statsOpen()) {
+        <!-- Nền tối chỉ hiện trên điện thoại (bottom sheet): bấm ra ngoài để đóng -->
+        <div class="backdrop" (click)="statsOpen.set(false)"></div>
         <app-peer-stats-panel class="pop" (closed)="statsOpen.set(false)" />
       }
-      <button class="ib" [class.on]="streams.live()" (click)="share()" [title]="i.t(streams.live() ? 'stream.stop' : 'voice.share')" [attr.aria-label]="i.t(streams.live() ? 'stream.stop' : 'voice.share')">🖥</button>
+      <!-- Go Live chỉ có trên máy tính: điện thoại không có getDisplayMedia nên ẩn nút thay vì để bấm rồi báo lỗi -->
+      @if (canShare) {
+        <button class="ib" [class.on]="streams.live()" (click)="share()" [title]="i.t(streams.live() ? 'stream.stop' : 'voice.share')" [attr.aria-label]="i.t(streams.live() ? 'stream.stop' : 'voice.share')">🖥</button>
+      }
       <button class="ib end" (click)="voice.leave()" [title]="i.t('voice.disconnect')" [attr.aria-label]="i.t('voice.disconnect')">📞</button>
     }
   `,
@@ -28,6 +33,7 @@ import { PeerStatsPanel } from './peer-stats-panel';
     .ping:hover { color: #dbdee1; }
     /* Mở LÊN trên: panel này nằm sát đáy màn hình */
     .pop { position: absolute; left: 8px; bottom: 100%; margin-bottom: 4px; z-index: 30; }
+    .backdrop { display: none; }
     :host([hidden]) { display: none; }
     .info { flex: 1; min-width: 0; }
     .state { color: #23a559; font-size: 13px; font-weight: 700; }
@@ -37,6 +43,13 @@ import { PeerStatsPanel } from './peer-stats-panel';
     .ib:hover { background: #35373c; }
     .end:hover { background: #ed4245; }
     .on { background: #ed4245; }
+    /* Điện thoại: nút >= 44 px; bảng thông số thành bottom sheet cố định ở đáy màn hình (host không có transform nên fixed theo viewport) */
+    @media (max-width: 700px) {
+      .ib { width: 44px; height: 44px; }
+      .ping { min-height: 44px; padding: 0 4px; }
+      .backdrop { display: block; position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.6); }
+      .pop { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; z-index: 91; }
+    }
   `,
 })
 export class VoiceConnectedPanel {
@@ -44,6 +57,7 @@ export class VoiceConnectedPanel {
   protected readonly voice = inject(VoiceService);
   protected readonly streams = inject(StreamService);
   protected readonly statsOpen = signal(false);
+  protected readonly canShare = !!navigator.mediaDevices?.getDisplayMedia;
 
   constructor() {
     // Rời kênh thì đóng panel (vòng đo dừng theo vì component bị huỷ).

@@ -22,7 +22,7 @@ It is also a **system design learning project**: every decision has a reason, a 
 - **Voice Activity or Push to Talk** (switch in settings), input/output device, echo cancellation, noise suppression, auto gain, mic test.
 - **Go Live**: stream your screen to the channel at up to 1440p60; others choose **Watch Stream** (up to 3 watchers per stream, several streamers at once).
 - **Accounts** listed in `signaling/secrets.properties` (no sign-up page), signed HttpOnly cookie that survives server restarts. Needs a stable domain (`signaling.public-url`, named tunnel).
-- Add a friend: build once, run `scripts\add-user.ps1`, paste the printed `voice.users.<name>=…` line into `signaling/secrets.properties`, set `voice.session-secret` (32+ random characters), and optionally `voice.admins=<you>` to be able to remove people from voice.
+- Add a friend: build once, run `scripts\add-user.ps1`, paste the printed `voice.users.<name>=…` line into `signaling/secrets.properties`, set `voice.session-secret` (32+ random characters), and optionally `voice.admins=<you>` to be able to remove people from voice. Step by step: [docs/VOICE-SETUP.md](docs/VOICE-SETUP.md).
 
 ## Architecture in one sentence
 

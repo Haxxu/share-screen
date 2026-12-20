@@ -42,6 +42,8 @@ import { StreamService } from './stream.service';
     .alt { background: #404249; padding: 4px 10px; font-size: 13px; }
     .stop { background: #ed4245; padding: 4px 12px; font-size: 13px; }
     .stats-ov { position: absolute; top: 44px; left: 10px; background: rgba(0, 0, 0, 0.7); color: #dbdee1; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 6px 10px; border-radius: 6px; pointer-events: none; }
+    /* Điện thoại: tiêu đề xuống dòng được, nút Ngừng xem to và rõ; player tự chiếm full rộng 16:9 */
+    @media (max-width: 700px) { .head { flex-wrap: wrap; } .stop, .alt { min-height: 44px; padding: 6px 14px; font-size: 14px; } .stop { order: 5; } }
   `,
 })
 export class StreamView {

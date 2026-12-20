@@ -31,6 +31,8 @@ import { VoiceService } from '../voice.service';
     /* Gạch chéo đỏ khi tắt */
     .ib.off { color: #ed4245; }
     .ib.off::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; background: #ed4245; transform: rotate(-45deg); }
+    /* Điện thoại: nút >= 44 px (gạch chéo canh lại theo kích thước mới) */
+    @media (max-width: 700px) { .ib { width: 44px; height: 44px; } .ib.off::after { left: 10px; right: 10px; } }
   `,
 })
 export class UserPanel {

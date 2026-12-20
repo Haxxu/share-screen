@@ -21,7 +21,7 @@ import { AuthService, LoginError } from './auth.service';
     </form>
   `,
   styles: `
-    :host { display: flex; min-height: 100vh; align-items: center; justify-content: center; background: #1e1f22; }
+    :host { display: flex; min-height: 100vh; min-height: 100dvh; align-items: center; justify-content: center; background: #1e1f22; }
     .card { width: 100%; max-width: 400px; background: #313338; padding: 32px; border-radius: 8px; display: flex; flex-direction: column; gap: 16px; }
     h1 { margin: 0; font-size: 24px; text-align: center; }
     label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #b5bac1; }
@@ -29,6 +29,8 @@ import { AuthService, LoginError } from './auth.service';
     input:focus { outline: 2px solid #5865f2; }
     button { background: #5865f2; padding: 11px; border-radius: 4px; }
     .error { margin: 0; }
+    /* 375 px: thẻ gần full rộng, ô nhập 16 px (không bị iOS/Android tự zoom khi focus) và cao >= 44 px */
+    @media (max-width: 480px) { :host { padding: 12px; } .card { padding: 20px; } input, button { min-height: 44px; font-size: 16px; } }
   `,
 })
 export class Login {

@@ -21,7 +21,7 @@ App share màn hình **1440p 60fps** cho bạn bè xem bằng trình duyệt, ch
 - **Voice Activity hoặc Push to Talk** (công tắc trong setting), chọn mic/loa, khử echo, khử ồn, tự cân âm lượng, thử mic.
 - **Go Live**: stream màn hình vào kênh tới 1440p60; người khác tự chọn **Watch Stream** (tối đa 3 người xem mỗi stream, nhiều người live cùng lúc).
 - **Tài khoản** khai trong `signaling/secrets.properties` (không có trang đăng ký), cookie HttpOnly có chữ ký, sống qua cả lúc restart server. Cần domain cố định (`signaling.public-url`, named tunnel).
-- Thêm một người bạn: build một lần, chạy `scripts\add-user.ps1`, dán dòng `voice.users.<tên>=…` được in ra vào `signaling/secrets.properties`, đặt `voice.session-secret` (32+ ký tự ngẫu nhiên), và có thể thêm `voice.admins=<tên bạn>` để mời người khác ra khỏi voice.
+- Thêm một người bạn: build một lần, chạy `scripts\add-user.ps1`, dán dòng `voice.users.<tên>=…` được in ra vào `signaling/secrets.properties`, đặt `voice.session-secret` (32+ ký tự ngẫu nhiên), và có thể thêm `voice.admins=<tên bạn>` để mời người khác ra khỏi voice. Từng bước: [docs/vi/VOICE-SETUP.md](docs/vi/VOICE-SETUP.md).
 
 ## Kiến trúc trong một câu
 

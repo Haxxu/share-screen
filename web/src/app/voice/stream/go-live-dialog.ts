@@ -1,5 +1,6 @@
 import { Component, HostListener, inject } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
+import { isRestrictOwnAudioSupported } from '../../webrtc/capture';
 import { SrcObjectDirective } from '../../webrtc/src-object.directive';
 import { QualityControls } from './quality-controls';
 import { StreamService } from './stream.service';
@@ -33,12 +34,23 @@ import { StreamService } from './stream.service';
             }
             @case ('window') {
               <p class="ok small" [innerHTML]="i.t('audio.window', { label: c.getAudioTracks()[0]?.label })"></p>
+              @if (s.ownAudioRestricted()) {
+                <p class="ok small">{{ i.t('stream.ownAudioRemoved') }}</p>
+              }
             }
             @case ('system') {
-              <div class="warn-banner">
-                <p class="small" [innerHTML]="i.t('stream.echoWarn')"></p>
-                <p class="small" [innerHTML]="i.t('audio.systemTips')"></p>
-              </div>
+              @if (s.ownAudioRestricted()) {
+                <p class="ok small">{{ i.t('stream.ownAudioRemoved') }}</p>
+              } @else {
+                <div class="warn-banner">
+                  <p class="small" [innerHTML]="i.t('stream.echoWarn')"></p>
+                  <p class="small" [innerHTML]="i.t('stream.echoFixes')"></p>
+                  @if (!restrictSupported) {
+                    <p class="small muted">{{ i.t('stream.restrictUnsupported') }}</p>
+                  }
+                  <p class="small" [innerHTML]="i.t('audio.systemTips')"></p>
+                </div>
+              }
             }
             @case ('unknown') {
               <p class="muted small">{{ i.t('audio.unknown') }}</p>
@@ -77,6 +89,8 @@ import { StreamService } from './stream.service';
 export class GoLiveDialog {
   protected readonly i = inject(I18n);
   protected readonly s = inject(StreamService);
+  /** Chrome này có biết restrictOwnAudio không: không biết thì hiện thêm dòng giải thích vì sao vẫn cảnh báo vọng. */
+  protected readonly restrictSupported = isRestrictOwnAudioSupported();
 
   @HostListener('document:keydown.escape')
   protected cancel(): void {

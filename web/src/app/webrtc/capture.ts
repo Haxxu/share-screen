@@ -67,11 +67,38 @@ export function videoConstraints(p: QualityPreset): MediaTrackConstraints {
   return { width: { max: p.width }, height: { max: p.height }, frameRate: { ideal: p.fps, max: p.fps } };
 }
 
+/** Ràng buộc `restrictOwnAudio` (Screen Capture spec) chưa có trong lib.dom của TypeScript → mở rộng hẹp tại chỗ. */
+type WithRestrictOwnAudio<T> = T & { restrictOwnAudio?: boolean };
+
+/** Trình duyệt này có biết ràng buộc restrictOwnAudio không (Chrome mới). Không biết thì Chrome lặng lẽ bỏ qua. */
+export function isRestrictOwnAudioSupported(): boolean {
+  const supported = navigator.mediaDevices?.getSupportedConstraints?.() as WithRestrictOwnAudio<MediaTrackSupportedConstraints> | undefined;
+  return !!supported?.restrictOwnAudio;
+}
+
+/** Sau khi chụp: track âm thanh có THẬT SỰ đang loại tiếng của chính tab này không (undefined = Chrome không báo = coi như không). */
+export function isOwnAudioRestricted(track: MediaStreamTrack | undefined): boolean {
+  if (!track) return false;
+  return (track.getSettings() as WithRestrictOwnAudio<MediaTrackSettings>).restrictOwnAudio === true;
+}
+
+export interface DisplayMediaExtras {
+  /**
+   * Go Live: kênh voice được phát bởi CHÍNH tab đang chụp → share cả màn hình/cửa sổ kèm âm thanh hệ thống sẽ dính
+   * giọng mọi người → người xem nghe vọng. restrictOwnAudio bảo Chrome loại âm thanh do chính tài liệu này phát ra
+   * khỏi luồng âm thanh chụp được. Trang /share (khách) KHÔNG bật: ở đó không có kênh voice nên giữ y nguyên như cũ.
+   */
+  restrictOwnAudio?: boolean;
+}
+
 /** Tuỳ chọn getDisplayMedia (kèm giải thích từng cờ âm thanh) — y hệt trang Share. */
-export function displayMediaOptions(p: QualityPreset): DisplayMediaStreamOptions {
+export function displayMediaOptions(p: QualityPreset, extras: DisplayMediaExtras = {}): DisplayMediaStreamOptions {
+  const audio: WithRestrictOwnAudio<MediaTrackConstraints> = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  // Chỉ thêm khoá khi được yêu cầu: trang /share gọi với đúng tập khoá như trước.
+  if (extras.restrictOwnAudio) audio.restrictOwnAudio = true;
   return {
     video: videoConstraints(p),
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio,
     // Chọn CỬA SỔ → xin âm thanh của RIÊNG cửa sổ đó (Chrome 141+), không phải cả hệ thống
     // (cả hệ thống = dính giọng Discord → người xem nghe vọng). Chỉ là GỢI Ý: Chrome có thể bỏ qua
     // trên một số nền tảng → app vẫn kiểm tra lại nguồn âm thanh thật (audioSource) và cảnh báo.

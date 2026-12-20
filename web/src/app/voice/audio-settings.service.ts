@@ -108,6 +108,22 @@ export class AudioSettingsService {
     });
   }
 
+  /** Âm lượng trước khi "Tắt tiếng với tôi", để bật lại đúng mức cũ (chỉ giữ trong phiên: reload thì về 100 %). */
+  private readonly beforeMute = new Map<string, number>();
+
+  /** Âm lượng 0 = đang tắt tiếng cục bộ (kéo thanh về 0 cũng tính, giống Discord). */
+  isMutedForMe(username: string): boolean {
+    return this.volumeOf(username) === 0;
+  }
+
+  /** Giá trị mới để đặt cho `username` khi bật/tắt "mute for me"; caller đặt qua VoiceService.setUserVolume để áp vào audio đang chạy. */
+  toggleMuteTarget(username: string): number {
+    const cur = this.volumeOf(username);
+    if (cur === 0) return this.beforeMute.get(username) || 1;
+    this.beforeMute.set(username, cur);
+    return 0;
+  }
+
   /** Constraint getUserMedia theo cài đặt hiện tại. `withDevice=false` khi thiết bị đã lưu không còn cắm. */
   micConstraints(withDevice = true): MediaTrackConstraints {
     const s = this.settings();

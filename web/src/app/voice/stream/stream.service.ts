@@ -12,6 +12,7 @@ import {
   applyEncodingLimits,
   detectAudioSource,
   displayMediaOptions,
+  isOwnAudioRestricted,
   preferCodec,
   presetOf,
   supportedCodecChoices,
@@ -105,6 +106,8 @@ export class StreamService {
   readonly audioSource = computed<AudioSource>(() =>
     detectAudioSource(this.hasAudio(), this.surface(), this.capture()?.getAudioTracks()[0]?.label ?? ''),
   );
+  /** Chrome báo restrictOwnAudio đang thật sự hoạt động trên track âm thanh đang chụp (giọng kênh voice đã bị loại). */
+  readonly ownAudioRestricted = computed(() => isOwnAudioRestricted(this.capture()?.getAudioTracks()[0]));
   /** Gửi âm thanh hay không. Tắt bằng track.enabled = false: người xem nhận im lặng ngay, không cần kết nối lại. */
   readonly sendAudio = signal(localStorage.getItem(AUDIO_KEY) !== 'off');
 
@@ -184,7 +187,7 @@ export class StreamService {
   async pickScreen(): Promise<void> {
     this.captureError.set('');
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia(displayMediaOptions(this.preset()));
+      const stream = await navigator.mediaDevices.getDisplayMedia(displayMediaOptions(this.preset(), { restrictOwnAudio: true }));
       const video = stream.getVideoTracks()[0];
       // Bấm "Dừng chia sẻ" trên thanh của Chrome → dừng hẳn (đang live thì báo server).
       video?.addEventListener('ended', () => this.onCaptureEnded(stream));
@@ -205,7 +208,10 @@ export class StreamService {
       this.trackInfo.set(stream.getTracks().map(describeTrack));
       // Mặc định thông minh (echo): âm thanh TOÀN HỆ THỐNG khi đang ở trong kênh voice chứa cả giọng các thành viên khác
       // → người xem nghe vọng. Mặc định tắt gửi; người phát vẫn bật lại được. Không ghi đè lựa chọn đã lưu.
-      this.sendAudio.set(this.audioSource() === 'system' ? false : localStorage.getItem(AUDIO_KEY) !== 'off');
+      // Ngoại lệ: Chrome xác nhận restrictOwnAudio đang hoạt động (giọng kênh đã bị loại) → âm thanh hệ thống an toàn, bật gửi
+      // cho lần chụp này (chỉ signal, KHÔNG ghi localStorage nên không đổi lựa chọn đã lưu).
+      if (this.audioSource() === 'system') this.sendAudio.set(this.ownAudioRestricted());
+      else this.sendAudio.set(localStorage.getItem(AUDIO_KEY) !== 'off');
       this.applyAudioEnabled();
     } catch (e) {
       if (e instanceof DOMException && e.name === 'NotAllowedError') {

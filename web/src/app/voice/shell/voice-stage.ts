@@ -1,5 +1,4 @@
-import { Component, HostListener, effect, inject, signal, untracked } from '@angular/core';
-import { AuthService } from '../../auth/auth.service';
+import { Component, inject, output, signal } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
 import { Avatar } from '../avatar/avatar';
 import { RosterEntry, VoiceService } from '../voice.service';
@@ -7,13 +6,16 @@ import { AudioSettingsService } from '../audio-settings.service';
 import { StreamService } from '../stream/stream.service';
 import { StreamTile } from '../stream/stream-tile';
 import { StreamView } from '../stream/stream-view';
+import { MemberMenu, MenuAnchor, anchorFrom } from './member-menu';
 
 /** Vùng chính: avatar lớn của mọi người trong kênh mình đang ở, kèm trạng thái kết nối và chỉnh âm lượng từng người. */
 @Component({
   selector: 'app-voice-stage',
-  imports: [Avatar, StreamTile, StreamView],
+  imports: [Avatar, StreamTile, StreamView, MemberMenu],
   template: `
     <header>
+      <!-- Chỉ hiện trên điện thoại: về danh sách kênh mà KHÔNG rời cuộc gọi -->
+      <button type="button" class="back" (click)="back.emit()" [attr.aria-label]="i.t('voice.back')" [title]="i.t('voice.back')">←</button>
       @if (voice.currentChannel(); as c) {
         <span class="ico">🔊</span> {{ c.name }}
       }
@@ -24,7 +26,7 @@ import { StreamView } from '../stream/stream-view';
         <button (click)="voice.dismissNotice()" [attr.aria-label]="i.t('settings.close')">✕</button>
       </div>
     }
-    <div class="body" (click)="selected.set(null)">
+    <div class="body" (click)="menu.set(null)">
       @if (voice.phase() === 'replaced') {
         <div class="center">
           <p>{{ i.t('voice.replaced') }}</p>
@@ -59,9 +61,9 @@ import { StreamView } from '../stream/stream-view';
       } @else {
         <div class="grid">
           @for (m of voice.roster(); track m.username) {
-            <div class="tile" [class.dim]="dim(m)" [class.me]="m.isMe" [class.wide]="isLive(m)" (click)="open($event, m)">
+            <div class="tile" [class.dim]="dim(m)" [class.me]="m.isMe" [class.wide]="isLive(m)" (click)="open($event, m)" (contextmenu)="open($event, m)">
               <app-avatar [username]="m.username" [size]="96" [speaking]="m.speaking" [muted]="m.muted" [deafened]="m.deafened" />
-              <div class="name" [title]="m.username">{{ voice.nameOf(m.username) }}</div>
+              <div class="name" [title]="m.username">{{ voice.nameOf(m.username) }}@if (!m.isMe && badge(m.username); as b) { <span class="vol" [title]="i.t('voice.mutedForMe')">{{ b }}</span> }</div>
               @if (!m.isMe && m.status !== 'connected') {
                 <div class="st" [class.bad]="m.status === 'failed'">{{ i.t('voice.peer.' + m.status) }}</div>
               } @else if (!m.connected) {
@@ -70,33 +72,19 @@ import { StreamView } from '../stream/stream-view';
               @if (isLive(m)) {
                 <app-stream-tile [m]="m" />
               }
-              @if (selected() === m.username) {
-                <div class="pop" (click)="$event.stopPropagation()">
-                  <div class="lbl">{{ i.t('voice.volume') }}: {{ pct(m.username) }}%</div>
-                  <input type="range" min="0" max="400" step="5" [value]="pct(m.username)" (input)="setVol(m.username, $any($event.target).value)" [attr.aria-label]="i.t('voice.volume')" />
-                  <button class="reset" (click)="voice.setUserVolume(m.username, 1)">{{ i.t('voice.volumeReset') }}</button>
-                  @if (auth.admin() && !m.isMe) {
-                    @if (confirmKick() === m.username) {
-                      <div class="lbl">{{ i.t('voice.kick.confirm', { name: voice.nameOf(m.username) }) }}</div>
-                      <div class="krow">
-                        <button class="kick" (click)="kick(m.username)">{{ i.t('voice.kick.yes') }}</button>
-                        <button class="reset" (click)="confirmKick.set(null)">{{ i.t('stream.cancel') }}</button>
-                      </div>
-                    } @else {
-                      <button class="kick" (click)="confirmKick.set(m.username)">{{ i.t('voice.kick') }}</button>
-                    }
-                  }
-                </div>
-              }
             </div>
           }
         </div>
       }
     </div>
+    @if (menu(); as mn) {
+      <app-member-menu [username]="mn.user" [anchor]="mn.anchor" (closed)="menu.set(null)" />
+    }
   `,
   styles: `
     :host { display: flex; flex-direction: column; background: #313338; min-width: 0; min-height: 0; }
-    header { padding: 14px 16px; font-weight: 700; border-bottom: 1px solid #1e1f22; min-height: 49px; }
+    header { display: flex; align-items: center; gap: 6px; padding: 14px 16px; font-weight: 700; border-bottom: 1px solid #1e1f22; min-height: 49px; }
+    .back { display: none; background: transparent; color: #dbdee1; font-size: 22px; line-height: 1; padding: 0; min-width: 44px; min-height: 44px; margin: -8px 0 -8px -10px; }
     .notice { display: flex; align-items: center; gap: 8px; justify-content: space-between; background: #5c4410; color: #f0b232; padding: 8px 16px; font-size: 13px; }
     .notice.error { background: #4a1d1f; color: #f38688; }
     .notice button { background: transparent; color: inherit; padding: 2px 8px; }
@@ -116,13 +104,20 @@ import { StreamView } from '../stream/stream-view';
     .mini-watch { background: #23a559; padding: 2px 8px; font-size: 12px; }
     .mini-watch:disabled { background: #404249; }
     .name { font-weight: 600; }
+    .vol { font-size: 11px; font-weight: 700; color: #949ba4; margin-left: 6px; }
     .st { font-size: 12px; color: #f0b232; }
     .st.bad { color: #ed4245; }
-    .pop { position: absolute; top: 100%; z-index: 20; margin-top: 4px; width: 220px; background: #111214; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; box-shadow: 0 8px 16px rgba(0, 0, 0, 0.4); cursor: default; }
-    .lbl { font-size: 12px; font-weight: 700; color: #b5bac1; text-transform: uppercase; }
-    .reset { background: #404249; padding: 4px 8px; font-size: 12px; align-self: flex-start; }
-    .kick { background: #ed4245; padding: 4px 8px; font-size: 12px; align-self: flex-start; }
-    .krow { display: flex; gap: 6px; }
+
+    /* Điện thoại: lưới 2 cột (ô đang live chiếm cả hàng), nội dung bắt đầu từ trên thay vì căn giữa dọc. */
+    @media (max-width: 700px) {
+      .back { display: block; }
+      .body { align-items: flex-start; padding: 12px; }
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+      .tile { min-width: 0; padding: 14px 8px; }
+      .tile.wide { grid-column: 1 / -1; min-width: 0; max-width: none; }
+      .chip { min-height: 44px; }
+      .mini-watch { min-height: 36px; padding: 4px 12px; }
+    }
   `,
 })
 export class VoiceStage {
@@ -130,24 +125,10 @@ export class VoiceStage {
   protected readonly voice = inject(VoiceService);
   private readonly cfg = inject(AudioSettingsService);
   protected readonly streams = inject(StreamService);
-  protected readonly auth = inject(AuthService);
-  protected readonly selected = signal<string | null>(null);
-  /** Người đang chờ xác nhận kick (bước confirm tránh bấm nhầm). */
-  protected readonly confirmKick = signal<string | null>(null);
-
-  constructor() {
-    // Đóng/đổi popover thì bỏ bước xác nhận dang dở.
-    effect(() => {
-      this.selected();
-      untracked(() => this.confirmKick.set(null));
-    });
-  }
-
-  protected kick(user: string): void {
-    this.voice.kick(user);
-    this.confirmKick.set(null);
-    this.selected.set(null);
-  }
+  /** Shell dùng cho nút ← (điện thoại). */
+  readonly back = output<void>();
+  /** Menu thành viên đang mở (người + vị trí neo). */
+  protected readonly menu = signal<{ user: string; anchor: MenuAnchor } | null>(null);
 
   /** Của mình: lấy từ trạng thái cục bộ cho tức thì; của người khác: từ danh sách server. */
   protected isLive(m: RosterEntry): boolean {
@@ -158,26 +139,22 @@ export class VoiceStage {
     return !m.connected || (!m.isMe && m.status !== 'connected');
   }
 
-  protected open(e: Event, m: RosterEntry): void {
+  /** Bấm hoặc chuột phải vào ô người khác để chỉnh âm lượng; ô của chính mình không có nghĩa. */
+  protected open(e: MouseEvent, m: RosterEntry): void {
     e.stopPropagation();
-    if (m.isMe) return; // âm lượng của chính mình không có nghĩa
-    this.selected.update((s) => (s === m.username ? null : m.username));
+    if (m.isMe) return;
+    if (e.type === 'contextmenu') e.preventDefault();
+    this.menu.set({ user: m.username, anchor: anchorFrom(e) });
   }
 
-  protected pct(user: string): number {
-    return Math.round(this.cfg.volumeOf(user) * 100);
-  }
-
-  protected setVol(user: string, percent: string): void {
-    this.voice.setUserVolume(user, Number(percent) / 100);
+  /** Huy hiệu khi âm lượng khác 100 %: 🔇 nếu 0, còn lại "150%". */
+  protected badge(user: string): string {
+    const v = this.cfg.volumeOf(user);
+    if (v === 1) return '';
+    return v === 0 ? '🔇' : Math.round(v * 100) + '%';
   }
 
   protected reload(): void {
     location.reload();
-  }
-
-  @HostListener('document:keydown.escape')
-  protected closePopover(): void {
-    this.selected.set(null);
   }
 }

@@ -4,7 +4,7 @@
     2. Chạy Spring Boot (phục vụ cả UI lẫn signaling) chỉ trên 127.0.0.1:47080
     3. Mở Cloudflare Quick Tunnel → link https://….trycloudflare.com
        (chờ tới khi tên miền mới có trong DNS của Cloudflare rồi mới mở Chrome, tránh lỗi DNS_PROBE_FINISHED_NXDOMAIN)
-    4. Mở Chrome vào trang Share
+    4. Mở Chrome vào /app (app voice: chưa đăng nhập thì tự về /login). Trang Share cho khách vẫn ở /share
 
   Ctrl+C hoặc ĐÓNG cửa sổ → tắt hết. Dùng Windows Job Object: hệ điều hành tự giết mọi process
   con khi script này chết, kể cả khi bấm X hay bị kill (lúc đó khối finally KHÔNG kịp chạy).
@@ -329,8 +329,9 @@ try {
 
     Write-Host ''
     Write-Host '  ============================================================' -ForegroundColor Green
-    Write-Host "   Share page:  $publicUrl/share" -ForegroundColor Green
-    Write-Host '   Click "Copy link" on the page and send it to your friends.' -ForegroundColor Green
+    Write-Host "   Voice (login):  $publicUrl/app" -ForegroundColor Green
+    Write-Host "   Screen share for guests:  $publicUrl/share" -ForegroundColor Green
+    Write-Host '   On the guest page click "Copy link" and send it to your friends.' -ForegroundColor Green
     Write-Host '   Chrome says "site can''t be reached" (DNS_PROBE_FINISHED_NXDOMAIN)?' -ForegroundColor Green
     Write-Host '     Open chrome://net-internals/#dns, click "Clear host cache", then reload.' -ForegroundColor Green
     Write-Host '     Still failing? Open the link in another browser, or turn off Chrome "Use secure DNS".' -ForegroundColor Green
@@ -339,7 +340,7 @@ try {
     Write-Host "   Log: $Logs"
     Write-Host ''
 
-    if (-not $NoBrowser -and $tunnelState -ne 'missing') { Start-Process "$publicUrl/share" }
+    if (-not $NoBrowser -and $tunnelState -ne 'missing') { Start-Process "$publicUrl/app" }
 
     # Canh chừng: một trong hai chết thì tắt luôn cái còn lại (không để tunnel mở khi server đã chết)
     while ($true) {

@@ -46,6 +46,14 @@ const POLL_MS = 1_000;
     .grid { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto; gap: 2px 8px; }
     .grid span { color: #949ba4; }
     .muted { color: #949ba4; }
+    /* Điện thoại: bottom sheet (cha đặt position: fixed + left/right 0), cao tối đa 85vh, ✕ đủ to để chạm, lưới 2 cặp nhãn/giá trị cho vừa 375 px */
+    @media (max-width: 700px) {
+      :host { width: auto; max-height: 85vh; border-radius: 16px 16px 0 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); font-size: 13px; animation: sheet-up 0.18s ease-out; }
+      .x { min-width: 44px; min-height: 44px; font-size: 18px; }
+      .grid { grid-template-columns: 1fr auto 1fr auto; gap: 4px 10px; }
+    }
+    @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    @media (prefers-reduced-motion: reduce) { :host { animation: none !important; } }
   `,
 })
 export class PeerStatsPanel {
