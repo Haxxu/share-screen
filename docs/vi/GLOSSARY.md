@@ -74,6 +74,9 @@ Mỗi mục: giải thích ngắn · ví dụ trong project · gặp ở giai đ
 | **Hang time** | Cổng còn mở thêm bao lâu sau khi mức âm tụt xuống, để không cắt mất cuối chữ | ~300 ms cho Voice Activity | V2 |
 | **Push to Talk (PTT)** | Chỉ truyền khi đang giữ một phím, có độ trễ khi nhả. Trình duyệt chỉ thấy phím khi trang đang được focus | Công tắc trong setting (VD15); tự nhả khi `blur` | V2 |
 | **Go Live / opt-in fan-out** | Một người stream; người khác tự chọn xem. Mỗi người xem là thêm một luồng gửi (và với P2P, thêm một lần encode) | Stream kiểu Discord, tối đa 3 người xem (VD17) | V4 |
+| **AudioWorklet** | JavaScript chạy trên luồng xử lý âm thanh của trình duyệt, theo từng khối (128 mẫu), không chạy trên main thread của trang | Cổng Voice Activity: không bị chậm khi tab chạy nền | Perf |
+| **Timer throttling** | Trình duyệt làm chậm `setTimeout`/`setInterval` ở tab chạy nền (khoảng 1 lần/giây, còn ít hơn sau vài phút) để tiết kiệm pin | Lý do vòng mic 20 ms cũ có thể mất chữ đầu | Perf |
+| **Lazy loading (chia nhỏ code)** | Chia app thành nhiều phần, chỉ tải khi route cần tới | Trang login / trang khách không tải code voice | Perf |
 
 ## Backend / System design
 

@@ -1,17 +1,13 @@
 import { signal } from '@angular/core';
-import { AudioSettingsService } from './audio-settings.service';
+import { AudioSettingsService, AudioSettings } from './audio-settings.service';
+import { AUTO_MARGIN_DB, AUTO_MAX_DB, AUTO_MIN_DB, PTT_SPEAKING_DB, VAD_PROCESSOR, VadParams, VadReport, loadVadWorklet } from './vad-worklet';
 
 /** Giữ mic mở thêm sau khi hết nói, để không cắt đuôi chữ (VD15). */
 const HANG_MS = 300;
-/** Vòng đo mức âm: 20 ms = 1 frame Opus. */
+/** Vòng đo dự phòng (khi không có AudioWorklet): 20 ms = 1 frame Opus. */
 const TICK_MS = 20;
 /** Vòng sáng avatar còn giữ thêm 250 ms sau khi hết nói (chống nhấp nháy). */
 export const SPEAK_HOLD_MS = 250;
-/** Khi PTT không có "ngưỡng": coi là đang nói nếu to hơn mức này. */
-const PTT_SPEAKING_DB = -48;
-const AUTO_MARGIN_DB = 10;
-const AUTO_MIN_DB = -55;
-const AUTO_MAX_DB = -25;
 
 /**
  * InputModeController + mic (VOICE.md §5, VD15). Một track mic dùng chung cho mọi sender; nói hay không
@@ -19,6 +15,10 @@ const AUTO_MAX_DB = -25;
  *
  *   transmitting = !muted && !deafened && (pushToTalk ? keyHeld || đang trong release delay
  *                                                      : mức > ngưỡng || đang trong hang time)
+ *
+ * Mức/ngưỡng/hang time của Voice Activity được tính trong AudioWorklet (vad-worklet.ts) để không bị Chrome hạ
+ * timer khi tab nằm nền; evaluate() vẫn là nơi DUY NHẤT ghi track.enabled và các signal. Không có AudioWorklet
+ * thì lùi về vòng setInterval 20 ms + AnalyserNode.
  */
 export class MicEngine {
   /** Mic đang được gửi đi thật sự (đèn trên nút mic, PTT). */
@@ -39,9 +39,20 @@ export class MicEngine {
    */
   private meterTrack: MediaStreamTrack | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  /** Worklet (đường chính). Nối tới `mute` (gain 0) → destination để Chrome chắc chắn kéo (pull) nó mỗi block. */
+  private vad: AudioWorkletNode | null = null;
+  private mute: GainNode | null = null;
+  private meterInit = false;
+  private disposed = false;
+  /** Đường dự phòng. */
   private analyser: AnalyserNode | null = null;
   private buf: Float32Array<ArrayBuffer> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** Kết quả đo mới nhất (từ worklet hoặc vòng dự phòng); evaluate() chỉ đọc hai cờ này. */
+  private vaGate = false;
+  private speechFlag = false;
+  private lastSettings: AudioSettings | null = null;
+  private sentTx = false;
 
   private keyHeld = false;
   private releaseUntil = 0;
@@ -108,11 +119,64 @@ export class MicEngine {
     // mở mic (lỗi bắt được khi thử 2 tab). Track đo phải luôn bật, độc lập với track gửi đi.
     this.meterTrack.enabled = true;
     this.source = this.ctx.createMediaStreamSource(new MediaStream([this.meterTrack]));
+    // KHÔNG nối ra loa: chỉ đo, không nghe lại mình.
+    if (this.vad) this.source.connect(this.vad);
+    else if (this.analyser) this.source.connect(this.analyser);
+    else void this.initMeter(); // lần đầu: nạp worklet (bất đồng bộ), xong sẽ nối source hiện tại
+    this.evaluate();
+  }
+
+  private async initMeter(): Promise<void> {
+    if (this.meterInit) return;
+    this.meterInit = true;
+    try {
+      await loadVadWorklet(this.ctx);
+      if (this.disposed) return;
+      const node = new AudioWorkletNode(this.ctx, VAD_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
+      node.port.onmessage = (e: MessageEvent<VadReport>) => this.onReport(e.data);
+      // Node không nối tới destination không được đảm bảo chạy; gain 0 nên không phát gì (không nghe lại mình).
+      const mute = this.ctx.createGain();
+      mute.gain.value = 0;
+      node.connect(mute);
+      mute.connect(this.ctx.destination);
+      this.vad = node;
+      this.mute = mute;
+      this.lastSettings = null;
+      this.source?.connect(node);
+      this.pushParams();
+    } catch (e) {
+      if (this.disposed) return;
+      console.warn('AudioWorklet không dùng được, lùi về vòng đo 20 ms', e);
+      this.startFallback();
+    }
+  }
+
+  private startFallback(): void {
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.buf = new Float32Array(this.analyser.fftSize);
-    this.source.connect(this.analyser); // KHÔNG nối ra loa: chỉ đo, không nghe lại mình
+    this.source?.connect(this.analyser);
     if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
+  }
+
+  /** Gửi tham số cho worklet khi cài đặt hoặc trạng thái phát đổi (gọi từ evaluate, nhẹ: so tham chiếu). */
+  private pushParams(): void {
+    if (!this.vad) return;
+    const s = this.cfg.settings();
+    const tx = this.transmitting();
+    if (s === this.lastSettings && tx === this.sentTx) return;
+    this.lastSettings = s;
+    this.sentTx = tx;
+    const params: VadParams = { thr: s.sensitivityDb, auto: s.autoSensitivity, ptt: s.pushToTalk, hang: HANG_MS, tx, speakHold: SPEAK_HOLD_MS };
+    this.vad.port.postMessage(params);
+  }
+
+  private onReport(r: VadReport): void {
+    this.vaGate = r.gate;
+    this.speechFlag = r.speech;
+    this.levelDb.set(r.db);
+    if (this.thresholdDb() !== r.thr) this.thresholdDb.set(r.thr);
+    // Tin worklet cũng là nhịp ~12 Hz để evaluate() thấy hết PTT release delay và đổi cài đặt (không cần timer).
     this.evaluate();
   }
 
@@ -198,6 +262,8 @@ export class MicEngine {
     this.thresholdDb.set(threshold);
     if (db > threshold) this.lastAbove = now;
     if (db > (s.pushToTalk ? PTT_SPEAKING_DB : threshold)) this.lastSpeech = now;
+    this.vaGate = now - this.lastAbove < HANG_MS;
+    this.speechFlag = now - this.lastSpeech < SPEAK_HOLD_MS;
 
     this.evaluate(now);
   }
@@ -205,19 +271,26 @@ export class MicEngine {
   /** Tính transmitting và ghi vào track.enabled. Gọi từ vòng đo, khi bấm phím, khi đổi mute. */
   evaluate(now = performance.now()): void {
     const s = this.cfg.settings();
-    const gate = s.pushToTalk ? this.keyHeld || now < this.releaseUntil : now - this.lastAbove < HANG_MS;
+    const gate = s.pushToTalk ? this.keyHeld || now < this.releaseUntil : this.vaGate;
     const tx = !!this.track && !this.off && gate;
     if (this.track && this.track.enabled !== tx) this.track.enabled = tx;
     if (this.transmitting() !== tx) this.transmitting.set(tx);
-    const sp = tx && now - this.lastSpeech < SPEAK_HOLD_MS;
+    const sp = tx && this.speechFlag;
     if (this.speaking() !== sp) this.speaking.set(sp);
+    this.pushParams();
   }
 
   /** Dừng hẳn: tắt mic (đèn mic của Chrome phải tắt) và gỡ bộ lắng nghe phím. */
   dispose(): void {
     this.stopListening();
+    this.disposed = true;
     clearInterval(this.timer);
     this.timer = undefined;
+    if (this.vad) this.vad.port.onmessage = null;
+    this.vad?.disconnect();
+    this.mute?.disconnect();
+    this.vad = null;
+    this.mute = null;
     this.source?.disconnect();
     this.meterTrack?.stop();
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -226,6 +299,8 @@ export class MicEngine {
     this.meterTrack = null;
     this.source = null;
     this.analyser = null;
+    this.buf = null;
+    this.vaGate = this.speechFlag = false;
     this.keyHeld = false;
     this.transmitting.set(false);
     this.speaking.set(false);

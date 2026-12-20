@@ -2,6 +2,7 @@ import { Component, HostListener, computed, inject, input, output, signal } from
 import { AuthService } from '../../auth/auth.service';
 import { I18n } from '../../i18n/i18n.service';
 import { AudioSettingsService } from '../audio-settings.service';
+import { Icon } from '../icon/icon';
 import { VoiceService } from '../voice.service';
 
 /** Vị trí neo (toạ độ viewport) mà menu bung ra; trên điện thoại bị bỏ qua vì menu thành bottom sheet. */
@@ -28,63 +29,39 @@ export function anchorFrom(e: MouseEvent): MenuAnchor {
  */
 @Component({
   selector: 'app-member-menu',
+  imports: [Icon],
   host: { style: 'display: contents' },
   template: `
-    <div class="backdrop" (click)="closed.emit()" (contextmenu)="$event.preventDefault(); closed.emit()"></div>
-    <div class="menu" role="dialog" [attr.aria-label]="i.t('voice.memberMenu')" [style.left.px]="left()" [style.top.px]="top()">
-      <div class="head">
-        <div class="who">
-          <b>{{ voice.nameOf(username()) }}</b>
+    <div class="fixed inset-0 z-199 phone:animate-fade-in phone:bg-black/60" (click)="closed.emit()" (contextmenu)="$event.preventDefault(); closed.emit()"></div>
+    <!-- Desktop: popover fixed theo left/top inline. Điện thoại: bottom sheet (!: thắng left/top inline) -->
+    <div class="fixed z-200 flex w-62 animate-pop-in flex-col gap-2.5 rounded-card bg-surface-950 p-3 text-left text-text shadow-pop phone:top-auto! phone:right-0 phone:bottom-0 phone:left-0! phone:max-h-[85dvh] phone:w-auto phone:animate-sheet-up phone:gap-3.5 phone:overflow-y-auto phone:rounded-t-sheet phone:rounded-b-none phone:p-4 phone:pb-[calc(1rem+env(safe-area-inset-bottom))] phone:shadow-sheet" role="dialog" [attr.aria-label]="i.t('voice.memberMenu')" [style.left.px]="left()" [style.top.px]="top()">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex min-w-0 flex-col">
+          <b class="truncate text-strong">{{ voice.nameOf(username()) }}</b>
           @if (voice.nameOf(username()) !== username()) {
-            <span class="sub">{{ username() }}</span>
+            <span class="text-xs text-muted">{{ username() }}</span>
           }
         </div>
-        <button type="button" class="x" (click)="closed.emit()" [attr.aria-label]="i.t('settings.close')">✕</button>
+        <button type="button" class="icon-btn -mt-1 -mr-1 hidden phone:inline-grid" (click)="closed.emit()" [attr.aria-label]="i.t('settings.close')"><app-icon name="x" [size]="20" /></button>
       </div>
-      <div class="lbl">{{ i.t('voice.volume') }}: {{ pct() }}%</div>
-      <input type="range" min="0" max="400" step="5" [value]="pct()" (input)="setVol($any($event.target).value)" [attr.aria-label]="i.t('voice.volume')" />
-      <div class="row">
-        <button type="button" class="btn" (click)="voice.setUserVolume(username(), 1)">{{ i.t('voice.volumeReset') }}</button>
-        <button type="button" class="btn" [class.warn]="muted()" (click)="toggleMute()">{{ muted() ? i.t('voice.unmuteForMe') : i.t('voice.muteForMe') }}</button>
+      <div class="caps text-soft">{{ i.t('voice.volume') }}: {{ pct() }}%</div>
+      <input type="range" class="slider" min="0" max="400" step="5" [value]="pct()" (input)="setVol($any($event.target).value)" [attr.aria-label]="i.t('voice.volume')" />
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" class="btn btn-secondary btn-sm phone:px-3.5 phone:text-sm" (click)="voice.setUserVolume(username(), 1)">{{ i.t('voice.volumeReset') }}</button>
+        <button type="button" class="btn btn-secondary btn-sm phone:px-3.5 phone:text-sm" [class.btn-warn]="muted()" (click)="toggleMute()">{{ muted() ? i.t('voice.unmuteForMe') : i.t('voice.muteForMe') }}</button>
       </div>
       @if (auth.admin() && username() !== auth.user()) {
         @if (confirmKick()) {
-          <div class="lbl">{{ i.t('voice.kick.confirm', { name: voice.nameOf(username()) }) }}</div>
-          <div class="row">
-            <button type="button" class="btn kick" (click)="kick()">{{ i.t('voice.kick.yes') }}</button>
-            <button type="button" class="btn" (click)="confirmKick.set(false)">{{ i.t('stream.cancel') }}</button>
+          <div class="caps text-soft">{{ i.t('voice.kick.confirm', { name: voice.nameOf(username()) }) }}</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" class="btn btn-danger btn-sm phone:px-3.5 phone:text-sm" (click)="kick()">{{ i.t('voice.kick.yes') }}</button>
+            <button type="button" class="btn btn-secondary btn-sm phone:px-3.5 phone:text-sm" (click)="confirmKick.set(false)">{{ i.t('stream.cancel') }}</button>
           </div>
         } @else {
-          <button type="button" class="btn kick" (click)="confirmKick.set(true)">{{ i.t('voice.kick') }}</button>
+          <button type="button" class="btn btn-danger btn-sm self-start phone:px-3.5 phone:text-sm" (click)="confirmKick.set(true)">{{ i.t('voice.kick') }}</button>
         }
       }
     </div>
-  `,
-  styles: `
-    .backdrop { position: fixed; inset: 0; z-index: 199; }
-    .menu { position: fixed; z-index: 200; width: ${MENU_W}px; background: #111214; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; box-shadow: 0 8px 16px rgba(0, 0, 0, 0.4); color: #dbdee1; }
-    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-    .who { display: flex; flex-direction: column; min-width: 0; }
-    .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sub { font-size: 12px; color: #949ba4; }
-    .x { display: none; background: transparent; color: #b5bac1; padding: 4px 10px; font-size: 18px; }
-    .lbl { font-size: 12px; font-weight: 700; color: #b5bac1; text-transform: uppercase; }
-    input[type=range] { width: 100%; }
-    .row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .btn { background: #404249; padding: 4px 8px; font-size: 12px; }
-    .btn.warn { background: #5c4410; color: #f0b232; }
-    .btn.kick { background: #ed4245; align-self: flex-start; }
-
-    /* Điện thoại: bottom sheet (full rộng, trượt lên, bo góc trên, cuộn nếu dài) + nền tối. !important để thắng left/top inline của desktop. */
-    @media (max-width: 700px) {
-      .backdrop { background: rgba(0, 0, 0, 0.6); }
-      .menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 85vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); gap: 14px; animation: sheet-up 0.18s ease-out; }
-      .x { display: block; min-width: 44px; min-height: 44px; }
-      .btn { min-height: 44px; padding: 8px 14px; font-size: 14px; }
-      input[type=range] { min-height: 32px; }
-    }
-    @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
-    @media (prefers-reduced-motion: reduce) { .menu { animation: none !important; } }
   `,
 })
 export class MemberMenu {

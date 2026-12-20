@@ -5,52 +5,47 @@ import { StreamService } from './stream.service';
 
 /**
  * Chọn chất lượng Go Live: độ phân giải × fps, Game/Chữ, codec (ẩn trong "Nâng cao").
- * Dùng chung cho hộp thoại Go Live và bảng chỉnh khi đang phát. Style .segmented lấy từ styles.css toàn cục (như trang Share).
+ * Dùng chung cho hộp thoại Go Live và bảng chỉnh khi đang phát. Nút segmented dùng class Tailwind từ seg().
  * Đổi độ phân giải/fps/chế độ áp ngay, không ngắt người xem; đổi codec thì khựng ~1 giây (offer lại).
  */
 @Component({
   selector: 'app-quality-controls',
+  host: { class: 'block' },
   template: `
-    <div class="row">
-      <div class="segmented">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div class="my-1.5 flex flex-wrap gap-1.5">
         @for (r of resolutions; track r.id) {
-          <button type="button" [class.on]="s.resolution().id === r.id" (click)="s.chooseResolution(r)">{{ r.id }}<small>{{ r.width }}×{{ r.height }}</small></button>
+          <button type="button" [class]="seg(s.resolution().id === r.id)" [attr.aria-pressed]="s.resolution().id === r.id" (click)="s.chooseResolution(r)">{{ r.id }}<small class="text-[11px] font-normal text-muted">{{ r.width }}×{{ r.height }}</small></button>
         }
       </div>
-      <span class="muted">×</span>
-      <div class="segmented">
+      <span class="text-muted">×</span>
+      <div class="my-1.5 flex flex-wrap gap-1.5">
         @for (f of framerates; track f) {
-          <button type="button" [class.on]="s.fps() === f" (click)="s.chooseFps(f)">{{ f }} fps<small>{{ bitrateFor(s.resolution(), f) / 1000000 }} Mbps</small></button>
+          <button type="button" [class]="seg(s.fps() === f)" [attr.aria-pressed]="s.fps() === f" (click)="s.chooseFps(f)">{{ f }} fps<small class="text-[11px] font-normal text-muted">{{ bitrateFor(s.resolution(), f) / 1000000 }} Mbps</small></button>
         }
       </div>
     </div>
-    <div class="segmented">
-      <button type="button" [class.on]="s.mode() === 'motion'" (click)="s.chooseMode('motion')">{{ i.t('share.modeGame') }}<small>{{ i.t('share.modeGameHint') }}</small></button>
-      <button type="button" [class.on]="s.mode() === 'detail'" (click)="s.chooseMode('detail')">{{ i.t('share.modeText') }}<small>{{ i.t('share.modeTextHint') }}</small></button>
+    <div class="my-1.5 flex flex-wrap gap-1.5">
+      <button type="button" [class]="seg(s.mode() === 'motion')" [attr.aria-pressed]="s.mode() === 'motion'" (click)="s.chooseMode('motion')">{{ i.t('share.modeGame') }}<small class="text-[11px] font-normal text-muted">{{ i.t('share.modeGameHint') }}</small></button>
+      <button type="button" [class]="seg(s.mode() === 'detail')" [attr.aria-pressed]="s.mode() === 'detail'" (click)="s.chooseMode('detail')">{{ i.t('share.modeText') }}<small class="text-[11px] font-normal text-muted">{{ i.t('share.modeTextHint') }}</small></button>
     </div>
     @if (s.fps() === 90) {
-      <p class="muted small">{{ i.t('share.fps90') }}</p>
+      <p class="my-1 text-[13px] text-muted">{{ i.t('share.fps90') }}</p>
     }
     <details>
-      <summary>{{ i.t('stream.advanced') }}</summary>
-      <div class="segmented">
+      <summary class="focus-ring my-1 cursor-pointer rounded-sm text-[13px] text-soft hover:text-strong">{{ i.t('stream.advanced') }}</summary>
+      <div class="my-1.5 flex flex-wrap gap-1.5">
         @for (c of s.codecChoices; track c) {
-          <button type="button" [class.on]="s.codec() === c" (click)="s.chooseCodec(c)">{{ c === 'auto' ? i.t('share.codecAuto') : c }}<small>{{ i.t('codec.' + c) }}</small></button>
+          <button type="button" [class]="seg(s.codec() === c)" [attr.aria-pressed]="s.codec() === c" (click)="s.chooseCodec(c)">{{ c === 'auto' ? i.t('share.codecAuto') : c }}<small class="text-[11px] font-normal text-muted">{{ i.t('codec.' + c) }}</small></button>
         }
       </div>
       @if (live()) {
-        <p class="muted small">{{ i.t('stream.codecReconnect') }}</p>
+        <p class="my-1 text-[13px] text-muted">{{ i.t('stream.codecReconnect') }}</p>
       }
     </details>
     @if (s.captureError()) {
-      <p class="err small">{{ s.captureError() }}</p>
+      <p class="my-1 text-[13px] text-danger-fg" role="alert">{{ s.captureError() }}</p>
     }
-  `,
-  styles: `
-    :host { display: block; }
-    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-    summary { cursor: pointer; color: #b5bac1; font-size: 13px; margin: 4px 0; }
-    .err { color: #f38688; }
   `,
 })
 export class QualityControls {
@@ -59,6 +54,13 @@ export class QualityControls {
   protected readonly resolutions = RESOLUTIONS;
   protected readonly framerates = FRAMERATES;
   protected readonly bitrateFor = bitrateFor;
+  /** Nút chọn dạng "segmented" (chuỗi đầy đủ để Tailwind quét được): đang chọn thì viền + nền thương hiệu. */
+  protected seg(on: boolean): string {
+    return on
+      ? 'flex cursor-pointer flex-col items-start gap-0.5 rounded-md border border-brand bg-brand/20 px-3 py-1.5 text-left text-sm font-semibold text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-light phone:min-h-11'
+      : 'flex cursor-pointer flex-col items-start gap-0.5 rounded-md border border-surface-400 bg-surface-800 px-3 py-1.5 text-left text-sm font-semibold text-text transition-colors duration-150 hover:bg-surface-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-light phone:min-h-11';
+  }
+
   /** Đang phát: hiện ghi chú "đổi codec sẽ khựng". */
   readonly live = input(false);
 }

@@ -288,7 +288,11 @@ $tunnel = $null
 try {
     Write-Step "Starting Spring Boot ($LocalUrl)"
     # -Djdk.net.unixdomain.tmpdir: tránh lỗi "Unable to establish loopback connection" trên một số máy Windows
-    $server = Start-Child $Java @("-Djdk.net.unixdomain.tmpdir=$env:TEMP", '-jar', "`"$Jar`"", "--server.port=$Port") 'server'
+    # JVM nhẹ cho server chỉ làm signaling (đo 2026-12-20, xem docs/measurements.md): SerialGC (1 luồng GC, đủ cho
+    # vài KB tin nhắn), heap tối đa 96 MB, chỉ JIT C1 (khởi động nhanh, ít bộ nhớ; không cần tối ưu đỉnh), stack
+    # thread 512 KB. Kết quả: RAM 191 → 154 MB, khởi động 2,3 → 1,5 s, thread 59 → 32.
+    $jvm = @('-XX:+UseSerialGC', '-Xmx96m', '-XX:TieredStopAtLevel=1', '-Xss512k')
+    $server = Start-Child $Java (@("-Djdk.net.unixdomain.tmpdir=$env:TEMP") + $jvm + @('-jar', "`"$Jar`"", "--server.port=$Port")) 'server'
 
     $ready = $false
     for ($i = 0; $i -lt 60 -and -not $server.HasExited; $i++) {

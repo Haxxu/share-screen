@@ -3,6 +3,7 @@ import { AuthService } from '../../auth/auth.service';
 import { I18n } from '../../i18n/i18n.service';
 import { Avatar } from '../avatar/avatar';
 import { AudioSettingsService } from '../audio-settings.service';
+import { Icon } from '../icon/icon';
 import { SettingsDialog } from '../settings/settings-dialog';
 import { VoiceControlsService } from '../voice-controls.service';
 import { VoiceService } from '../voice.service';
@@ -10,29 +11,18 @@ import { VoiceService } from '../voice.service';
 /** Đáy sidebar: avatar + tên, nút mic, tai nghe, cài đặt. Bấm mic/tai nghe ghi vào mic thật qua VoiceService. */
 @Component({
   selector: 'app-user-panel',
-  imports: [Avatar, SettingsDialog],
+  imports: [Avatar, SettingsDialog, Icon],
+  host: { class: 'flex items-center gap-1 bg-surface-900 p-2' },
   template: `
     <app-avatar [username]="name()" [size]="32" [muted]="c.micMuted()" [deafened]="c.deafened()" [speaking]="voice.speaking().has(name())" />
-    <span class="name" [title]="name()">{{ voice.nameOf(name()) }}</span>
-    <button class="ib" [class.off]="c.micOff()" [class.tx]="voice.transmitting()" (click)="c.toggleMute()" [title]="i.t(c.micOff() ? 'panel.muteOff' : 'panel.muteOn') + ' (Ctrl+Shift+M)'" [attr.aria-label]="i.t(c.micOff() ? 'panel.muteOff' : 'panel.muteOn')" [attr.aria-keyshortcuts]="'Control+Shift+M'" [attr.aria-pressed]="c.micOff()">🎙</button>
-    <button class="ib" [class.off]="c.deafened()" (click)="c.toggleDeafen()" [title]="i.t(c.deafened() ? 'panel.deafenOff' : 'panel.deafenOn') + ' (Ctrl+Shift+D)'" [attr.aria-label]="i.t(c.deafened() ? 'panel.deafenOff' : 'panel.deafenOn')" [attr.aria-keyshortcuts]="'Control+Shift+D'" [attr.aria-pressed]="c.deafened()">🎧</button>
-    <button class="ib" (click)="settingsOpen.set(true)" [title]="i.t('panel.settings')" [attr.aria-label]="i.t('panel.settings')">⚙</button>
+    <span class="mr-auto ml-1 min-w-0 flex-1 truncate text-sm font-semibold text-strong" [title]="name()">{{ voice.nameOf(name()) }}</span>
+    <!-- tx = đang phát tiếng thật (Voice Activity vượt ngưỡng / giữ phím PTT): mic sáng xanh; off = tắt: đỏ + icon gạch chéo -->
+    <button class="icon-btn" [class]="c.micOff() ? 'text-live!' : voice.transmitting() ? 'text-success!' : ''" (click)="c.toggleMute()" [title]="i.t(c.micOff() ? 'panel.muteOff' : 'panel.muteOn') + ' (Ctrl+Shift+M)'" [attr.aria-label]="i.t(c.micOff() ? 'panel.muteOff' : 'panel.muteOn')" [attr.aria-keyshortcuts]="'Control+Shift+M'" [attr.aria-pressed]="c.micOff()"><app-icon [name]="c.micOff() ? 'mic-off' : 'mic'" [size]="20" /></button>
+    <button class="icon-btn" [class]="c.deafened() ? 'text-live!' : ''" (click)="c.toggleDeafen()" [title]="i.t(c.deafened() ? 'panel.deafenOff' : 'panel.deafenOn') + ' (Ctrl+Shift+D)'" [attr.aria-label]="i.t(c.deafened() ? 'panel.deafenOff' : 'panel.deafenOn')" [attr.aria-keyshortcuts]="'Control+Shift+D'" [attr.aria-pressed]="c.deafened()"><app-icon [name]="c.deafened() ? 'headphones-off' : 'headphones'" [size]="20" /></button>
+    <button class="icon-btn" (click)="settingsOpen.set(true)" [title]="i.t('panel.settings')" [attr.aria-label]="i.t('panel.settings')"><app-icon name="settings" [size]="20" /></button>
     @if (settingsOpen()) {
       <app-settings-dialog (closed)="settingsOpen.set(false)" />
     }
-  `,
-  styles: `
-    :host { display: flex; align-items: center; gap: 4px; padding: 8px; background: #232428; }
-    .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; margin-left: 4px; }
-    .ib { position: relative; width: 32px; height: 32px; padding: 0; background: transparent; font-size: 17px; color: #b5bac1; }
-    .ib:hover { background: #35373c; }
-    /* Đang phát tiếng thật (Voice Activity vượt ngưỡng / giữ phím PTT): nút mic sáng xanh */
-    .ib.tx { color: #23a559; }
-    /* Gạch chéo đỏ khi tắt */
-    .ib.off { color: #ed4245; }
-    .ib.off::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; background: #ed4245; transform: rotate(-45deg); }
-    /* Điện thoại: nút >= 44 px (gạch chéo canh lại theo kích thước mới) */
-    @media (max-width: 700px) { .ib { width: 44px; height: 44px; } .ib.off::after { left: 10px; right: 10px; } }
   `,
 })
 export class UserPanel {

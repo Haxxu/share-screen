@@ -23,16 +23,16 @@ import { VoiceStage } from './voice-stage';
   providers: [SignalingService, VoiceService, StreamService],
   imports: [ServerRail, ChannelSidebar, VoiceStage, UserPanel, VoiceConnectedPanel, GoLiveDialog],
   template: `
-    <app-server-rail [servers]="voice.servers()" [activeId]="server()?.id" (select)="selectServer($event)" />
-    <app-channel-sidebar [server]="server()" (select)="voice.join($event)" />
-    <div class="main">
+    <app-server-rail class="col-start-1 row-span-2 row-start-1 phone:row-span-1" [class]="view() === 'stage' ? 'phone:hidden' : ''" [servers]="voice.servers()" [activeId]="server()?.id" (select)="selectServer($event)" />
+    <app-channel-sidebar class="col-start-2 row-start-1" [class]="view() === 'stage' ? 'phone:hidden' : ''" [server]="server()" (select)="voice.join($event)" />
+    <div class="col-start-3 row-span-2 row-start-1 flex min-h-0 min-w-0 flex-col phone:col-span-2 phone:col-start-1 phone:row-span-1" [class]="view() === 'channels' ? 'phone:hidden' : ''">
       @if (signaling.state() === 'reconnecting' || signaling.state() === 'gave-up') {
-        <div class="banner">{{ i.t('voice.conn.reconnecting') }}</div>
+        <div class="bg-warn-bg px-3 py-1.5 text-center text-[13px] text-warn" role="status">{{ i.t('voice.conn.reconnecting') }}</div>
       }
-      <app-voice-stage (back)="view.set('channels')" />
+      <app-voice-stage class="flex-1" (back)="view.set('channels')" />
     </div>
     <!-- Đáy: trên desktop nằm dưới sidebar (cột 2); trên điện thoại là thanh cố định ở đáy của cả hai màn hình -->
-    <div class="dock">
+    <div class="col-start-2 row-start-2 flex flex-col bg-surface-900 phone:col-span-2 phone:col-start-1 phone:pb-[env(safe-area-inset-bottom)]">
       <app-voice-connected-panel />
       <app-user-panel />
     </div>
@@ -40,27 +40,8 @@ import { VoiceStage } from './voice-stage';
       <app-go-live-dialog />
     }
   `,
-  styles: `
-    /* Desktop: rail | sidebar | stage; hàng 2 là dock dưới sidebar (giống hệt trước đây, chỉ chuyển panel ra khỏi sidebar). */
-    :host { display: grid; grid-template-columns: 72px 240px 1fr; grid-template-rows: minmax(0, 1fr) auto; height: 100vh; height: 100dvh; overflow: hidden; background: #313338; }
-    app-server-rail { grid-column: 1; grid-row: 1 / 3; }
-    app-channel-sidebar { grid-column: 2; grid-row: 1; }
-    .dock { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; background: #232428; }
-    .main { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .main app-voice-stage { flex: 1; }
-    .banner { background: #5c4410; color: #f0b232; padding: 6px 12px; font-size: 13px; text-align: center; }
-
-    /* Điện thoại: hai màn hình, chọn bằng class view-channels / view-stage trên host. */
-    @media (max-width: 700px) {
-      :host { grid-template-columns: 64px minmax(0, 1fr); }
-      .dock { grid-column: 1 / 3; padding-bottom: env(safe-area-inset-bottom); }
-      app-server-rail { grid-row: 1; }
-      .main { grid-column: 1 / 3; grid-row: 1; }
-      :host(.view-channels) .main { display: none; }
-      :host(.view-stage) app-server-rail, :host(.view-stage) app-channel-sidebar { display: none; }
-    }
-  `,
-  host: { '[class.view-channels]': "view() === 'channels'", '[class.view-stage]': "view() === 'stage'" },
+  // Desktop: rail | sidebar | stage, hàng 2 là dock dưới sidebar. Điện thoại (≤ 700 px): hai màn hình channels | stage (xem `view`), dock chiếm cả hàng đáy.
+  host: { class: 'grid h-dvh grid-cols-[72px_240px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-surface-700 font-sans text-text phone:grid-cols-[64px_minmax(0,1fr)]' },
 })
 export class Shell {
   protected readonly i = inject(I18n);

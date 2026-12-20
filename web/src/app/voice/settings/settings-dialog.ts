@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { AuthService } from '../../auth/auth.service';
 import { I18n } from '../../i18n/i18n.service';
 import { stopStream } from '../../webrtc/webrtc';
+import { Icon } from '../icon/icon';
 import { AudioSettingsService } from '../audio-settings.service';
 
 type Tab = 'voice' | 'account';
@@ -13,31 +14,33 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 /** Modal đơn giản: Esc hoặc bấm nền tối để đóng (chưa cần focus trap). */
 @Component({
   selector: 'app-settings-dialog',
+  imports: [Icon],
+  host: { class: 'font-sans' },
   template: `
-    <div class="overlay" (click)="close()">
-      <div class="dlg" role="dialog" aria-modal="true" [attr.aria-label]="i.t('settings.title')" (click)="$event.stopPropagation()">
-        <aside>
-          <h2>{{ i.t('settings.title') }}</h2>
-          <button [class.on]="tab() === 'voice'" (click)="tab.set('voice')">{{ i.t('settings.tab.voice') }}</button>
-          <button [class.on]="tab() === 'account'" (click)="tab.set('account')">{{ i.t('settings.tab.account') }}</button>
+    <div class="fixed inset-0 z-100 flex animate-fade-in items-center justify-center bg-black/70 phone:items-end" (click)="close()">
+      <div class="relative flex h-[min(520px,90vh)] w-[min(720px,94vw)] animate-pop-in overflow-hidden rounded-card bg-surface-700 text-text shadow-dialog phone:h-auto phone:max-h-[85dvh] phone:w-full phone:animate-sheet-up phone:flex-col phone:rounded-t-sheet phone:rounded-b-none phone:shadow-sheet" role="dialog" aria-modal="true" [attr.aria-label]="i.t('settings.title')" (click)="$event.stopPropagation()">
+        <aside class="flex w-50 flex-none flex-col gap-0.5 bg-surface-800 px-2 py-4 phone:w-auto phone:flex-row phone:items-center phone:gap-1 phone:overflow-x-auto phone:p-2 phone:pr-14">
+          <h2 class="caps m-0 px-2 pb-2 phone:hidden">{{ i.t('settings.title') }}</h2>
+          <button class="btn btn-ghost justify-start text-left phone:whitespace-nowrap" [class]="tab() === 'voice' ? 'bg-surface-500! text-strong!' : ''" (click)="tab.set('voice')">{{ i.t('settings.tab.voice') }}</button>
+          <button class="btn btn-ghost justify-start text-left phone:whitespace-nowrap" [class]="tab() === 'account' ? 'bg-surface-500! text-strong!' : ''" (click)="tab.set('account')">{{ i.t('settings.tab.account') }}</button>
         </aside>
-        <div class="content">
-          <button class="x" (click)="close()" [attr.aria-label]="i.t('settings.close')">✕</button>
+        <button class="icon-btn absolute top-2 right-2 z-10 phone:top-1 phone:right-1" (click)="close()" [attr.aria-label]="i.t('settings.close')"><app-icon name="x" [size]="20" /></button>
+        <div class="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto p-6 pt-10 phone:p-4 phone:pb-[calc(1rem+env(safe-area-inset-bottom))]">
           @if (tab() === 'voice') {
             @if (!hasLabels()) {
-              <p class="muted small">{{ i.t('settings.noLabels') }}</p>
-              <button class="pri" (click)="allowMic()">{{ i.t('settings.allowMic') }}</button>
+              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.noLabels') }}</p>
+              <button class="btn" (click)="allowMic()">{{ i.t('settings.allowMic') }}</button>
             }
-            <label>{{ i.t('settings.input') }}
-              <select (change)="setInput($any($event.target).value)">
+            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.input') }}
+              <select class="field" (change)="setInput($any($event.target).value)">
                 <option value="" [selected]="!inputSelected()">{{ i.t('settings.default') }}</option>
                 @for (d of inputs(); track d.deviceId) {
                   <option [value]="d.deviceId" [selected]="d.deviceId === s().inputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
                 }
               </select>
             </label>
-            <label>{{ i.t('settings.output') }}
-              <select [disabled]="!sinkOk" (change)="cfg.update({ outputDeviceId: $any($event.target).value })">
+            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.output') }}
+              <select class="field" [disabled]="!sinkOk" (change)="cfg.update({ outputDeviceId: $any($event.target).value })">
                 <option value="" [selected]="!outputSelected()">{{ i.t('settings.default') }}</option>
                 @for (d of outputs(); track d.deviceId) {
                   <option [value]="d.deviceId" [selected]="d.deviceId === s().outputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
@@ -45,106 +48,66 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
               </select>
             </label>
             @if (!sinkOk) {
-              <p class="muted small">{{ i.t('settings.sinkUnsupported') }}</p>
+              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.sinkUnsupported') }}</p>
             }
-            <div class="row">
-              <button class="pri" (click)="testing() ? stopTest() : startTest()">{{ i.t(testing() ? 'settings.testStop' : 'settings.testStart') }}</button>
-              <div class="meter">
-                <div class="bar" [style.width.%]="level()"></div>
+            <div class="flex w-full items-center gap-3">
+              <button class="btn" (click)="testing() ? stopTest() : startTest()">{{ i.t(testing() ? 'settings.testStop' : 'settings.testStart') }}</button>
+              <div class="relative h-2.5 flex-1 overflow-hidden rounded-full bg-surface-950">
+                <div class="h-full bg-success transition-[width] duration-75 ease-linear" [style.width.%]="level()"></div>
                 @if (!s().pushToTalk && !s().autoSensitivity) {
-                  <div class="thr" [style.left.%]="thresholdPct()"></div>
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-warn" [style.left.%]="thresholdPct()"></div>
                 }
               </div>
             </div>
-            <p class="muted small">{{ i.t('settings.testHint') }}</p>
+            <p class="m-0 text-[13px] text-muted">{{ i.t('settings.testHint') }}</p>
             @if (testError()) {
-              <p class="error small">{{ testError() }}</p>
+              <p class="m-0 text-[13px] text-danger-fg" role="alert">{{ testError() }}</p>
             }
 
-            <h3>{{ i.t('settings.inputMode') }}</h3>
-            <label class="sw"><input type="checkbox" [checked]="s().pushToTalk" (change)="cfg.update({ pushToTalk: !s().pushToTalk })" /> {{ i.t('settings.ptt') }}</label>
+            <h3 class="caps mt-2 mb-0 text-soft">{{ i.t('settings.inputMode') }}</h3>
+            <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().pushToTalk" (change)="cfg.update({ pushToTalk: !s().pushToTalk })" /> {{ i.t('settings.ptt') }}</label>
             @if (s().pushToTalk) {
-              <div class="row">
-                <button class="pri" (click)="recording() ? cancelRecord() : startRecord()">{{ recording() ? i.t('settings.pttPress') : i.t('settings.pttRecord') }}</button>
-                <span class="key">{{ keyLabel(s().pttKey) }}</span>
+              <div class="flex w-full items-center gap-3">
+                <button class="btn" (click)="recording() ? cancelRecord() : startRecord()">{{ recording() ? i.t('settings.pttPress') : i.t('settings.pttRecord') }}</button>
+                <span class="rounded-md bg-surface-950 px-3 py-1.5 font-mono text-sm text-strong">{{ keyLabel(s().pttKey) }}</span>
               </div>
-              <label>{{ i.t('settings.pttRelease') }}: {{ s().pttReleaseMs }} ms
-                <input type="range" min="0" max="2000" step="10" [value]="s().pttReleaseMs" (input)="cfg.update({ pttReleaseMs: +$any($event.target).value })" />
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.pttRelease') }}: {{ s().pttReleaseMs }} ms
+                <input type="range" class="slider" min="0" max="2000" step="10" [value]="s().pttReleaseMs" (input)="cfg.update({ pttReleaseMs: +$any($event.target).value })" />
               </label>
-              <p class="muted small">{{ i.t('settings.pttFocusNote') }}</p>
+              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.pttFocusNote') }}</p>
             } @else {
-              <label class="sw"><input type="checkbox" [checked]="s().autoSensitivity" (change)="cfg.update({ autoSensitivity: !s().autoSensitivity })" /> {{ i.t('settings.autoSens') }}</label>
-              <label>{{ i.t('settings.sensitivity') }}: {{ s().sensitivityDb }} dBFS
-                <input type="range" min="-60" max="0" step="1" [value]="s().sensitivityDb" [disabled]="s().autoSensitivity" (input)="cfg.update({ sensitivityDb: +$any($event.target).value })" />
+              <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().autoSensitivity" (change)="cfg.update({ autoSensitivity: !s().autoSensitivity })" /> {{ i.t('settings.autoSens') }}</label>
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.sensitivity') }}: {{ s().sensitivityDb }} dBFS
+                <input type="range" class="slider disabled:opacity-50" min="-60" max="0" step="1" [value]="s().sensitivityDb" [disabled]="s().autoSensitivity" (input)="cfg.update({ sensitivityDb: +$any($event.target).value })" />
               </label>
-              <p class="muted small">{{ i.t('settings.sensHint') }}</p>
+              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.sensHint') }}</p>
             }
 
-            <label class="sw"><input type="checkbox" [checked]="s().joinSounds" (change)="cfg.update({ joinSounds: !s().joinSounds })" /> {{ i.t('settings.joinSounds') }}</label>
-            <label class="sw"><input type="checkbox" [checked]="s().aec" (change)="toggle('aec')" /> {{ i.t('settings.aec') }}</label>
+            <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().joinSounds" (change)="cfg.update({ joinSounds: !s().joinSounds })" /> {{ i.t('settings.joinSounds') }}</label>
+            <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().aec" (change)="toggle('aec')" /> {{ i.t('settings.aec') }}</label>
             @if (!s().aec) {
-              <p class="warn-banner small">{{ i.t('settings.aecWarn') }}</p>
+              <p class="m-0 rounded-md border border-warn/60 bg-warn-bg px-3 py-2 text-[13px] text-warn">{{ i.t('settings.aecWarn') }}</p>
             }
-            <label class="sw"><input type="checkbox" [checked]="s().ns" (change)="toggle('ns')" /> {{ i.t('settings.ns') }}</label>
-            <label class="sw"><input type="checkbox" [checked]="s().agc" (change)="toggle('agc')" /> {{ i.t('settings.agc') }}</label>
+            <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().ns" (change)="toggle('ns')" /> {{ i.t('settings.ns') }}</label>
+            <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().agc" (change)="toggle('agc')" /> {{ i.t('settings.agc') }}</label>
           } @else {
-            <p>{{ i.t('settings.username') }}: <b>{{ auth.user() }}</b></p>
-            <label>{{ i.t('settings.displayName') }}
-              <input class="txt" type="text" maxlength="32" [value]="nameDraft()" [placeholder]="auth.user() ?? ''" (input)="nameDraft.set($any($event.target).value); nameMsg.set('')" (keydown.enter)="saveName()" />
+            <p class="m-0">{{ i.t('settings.username') }}: <b class="text-strong">{{ auth.user() }}</b></p>
+            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.displayName') }}
+              <input class="field" type="text" maxlength="32" [value]="nameDraft()" [placeholder]="auth.user() ?? ''" (input)="nameDraft.set($any($event.target).value); nameMsg.set('')" (keydown.enter)="saveName()" />
             </label>
-            <div class="row">
-              <button class="pri" [disabled]="nameBusy() || nameDraft().trim() === (auth.displayName() ?? '')" (click)="saveName()">{{ i.t('settings.displayNameSave') }}</button>
-              <span class="muted small">{{ nameDraft().length }}/32</span>
+            <div class="flex w-full items-center gap-3">
+              <button class="btn" [disabled]="nameBusy() || nameDraft().trim() === (auth.displayName() ?? '')" (click)="saveName()">{{ i.t('settings.displayNameSave') }}</button>
+              <span class="text-[13px] text-muted">{{ nameDraft().length }}/32</span>
             </div>
-            <p class="muted small">{{ i.t('settings.displayNameHint') }}</p>
+            <p class="m-0 text-[13px] text-muted">{{ i.t('settings.displayNameHint') }}</p>
             @if (nameMsg()) {
-              <p class="small" [class.error]="nameErr()">{{ nameMsg() }}</p>
+              <p class="m-0 text-[13px]" [class]="nameErr() ? 'text-danger-fg' : 'text-success'">{{ nameMsg() }}</p>
             }
-            <button class="danger" (click)="logout()">{{ i.t('settings.logout') }}</button>
+            <button class="btn btn-danger" (click)="logout()">{{ i.t('settings.logout') }}</button>
           }
         </div>
       </div>
     </div>
-  `,
-  styles: `
-    .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: flex; align-items: center; justify-content: center; z-index: 100; }
-    .dlg { display: flex; width: min(720px, 94vw); height: min(520px, 90vh); background: #313338; border-radius: 8px; overflow: hidden; }
-    aside { width: 200px; background: #2b2d31; padding: 16px 8px; display: flex; flex-direction: column; gap: 2px; flex: none; }
-    aside h2 { font-size: 12px; text-transform: uppercase; color: #949ba4; padding: 0 8px; }
-    aside button { background: transparent; color: #b5bac1; text-align: left; padding: 6px 8px; }
-    aside button:hover { background: #35373c; }
-    aside button.on { background: #404249; color: #fff; }
-    .content { position: relative; flex: 1; padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-    .x { position: absolute; top: 8px; right: 8px; background: transparent; color: #b5bac1; padding: 6px 10px; }
-    label { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #b5bac1; }
-    label.sw { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; text-transform: none; font-weight: 400; color: var(--fg); }
-    select { background: #1e1f22; color: var(--fg); border: 0; border-radius: 4px; padding: 8px; font-size: 14px; }
-    select:disabled { opacity: 0.5; }
-    .txt { background: #1e1f22; color: var(--fg); border: 0; border-radius: 4px; padding: 8px; font-size: 14px; font-weight: 400; text-transform: none; }
-    .pri:disabled { opacity: 0.5; cursor: not-allowed; }
-    .pri { background: #5865f2; }
-    .row { display: flex; align-items: center; gap: 12px; width: 100%; }
-    .meter { position: relative; flex: 1; height: 10px; background: #1e1f22; border-radius: 5px; overflow: hidden; }
-    .thr { position: absolute; top: 0; bottom: 0; width: 2px; background: #f0b232; }
-    h3 { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; color: #b5bac1; }
-    .key { background: #1e1f22; border-radius: 4px; padding: 6px 12px; font-family: monospace; }
-    input[type=range] { width: 100%; }
-    .bar { height: 100%; background: #23a559; transition: width 0.06s linear; }
-    p { margin: 0; }
-    /* Điện thoại: bottom sheet (full rộng, trượt lên, bo góc trên, cuộn nội dung). Menu bên trái thành thanh tab ngang. */
-    @media (max-width: 700px) {
-      .overlay { align-items: flex-end; }
-      .dlg { flex-direction: column; width: 100%; height: auto; max-height: 85vh; border-radius: 16px 16px 0 0; animation: sheet-up 0.18s ease-out; }
-      aside { width: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 56px 8px 8px; overflow-x: auto; }
-      aside h2 { display: none; }
-      aside button { min-height: 44px; padding: 6px 14px; white-space: nowrap; }
-      .content { min-height: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
-      .x { top: 0; right: 0; min-width: 44px; min-height: 44px; font-size: 18px; }
-      select, .txt { min-height: 44px; font-size: 16px; }
-      .pri { min-height: 44px; }
-    }
-    @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
-    @media (prefers-reduced-motion: reduce) { .dlg { animation: none !important; } }
   `,
 })
 export class SettingsDialog {

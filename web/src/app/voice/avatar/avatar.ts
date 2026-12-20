@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { Icon } from '../icon/icon';
 
 /** Bảng màu cố định (cùng tên → cùng màu ở mọi nơi, mọi máy). */
 const PALETTE = ['#5865f2', '#3ba55d', '#eb459e', '#faa61a', '#ed4245', '#1abc9c', '#9b59b6', '#e67e22'];
@@ -26,23 +27,18 @@ export function initialsOf(username: string): string {
 
 @Component({
   selector: 'app-avatar',
+  imports: [Icon],
+  host: { class: 'relative inline-block shrink-0 leading-none' },
   template: `
-    <div class="circle" [class.speaking]="speaking() && !muted() && !deafened()" [style.background]="color()" [style.width.px]="size()" [style.height.px]="size()" [style.font-size.px]="size() * 0.42">
+    <!-- Vòng xanh 3px + quầng sáng mềm khi đang nói (shadow-speaking) -->
+    <div class="flex items-center justify-center rounded-full leading-none font-bold text-white transition-shadow duration-150 select-none" [class.shadow-speaking]="speaking() && !muted() && !deafened()" [style.background]="color()" [style.width.px]="size()" [style.height.px]="size()" [style.font-size.px]="size() * 0.42">
       {{ initials() }}
     </div>
     @if (deafened()) {
-      <span class="badge" aria-label="deafened">🎧</span>
+      <span class="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-surface-950 text-danger ring-2 ring-surface-800" [style.width.px]="badgeSize()" [style.height.px]="badgeSize()" aria-label="deafened"><app-icon name="headphones-off" [size]="badgeSize() * 0.62" [stroke]="2.5" /></span>
     } @else if (muted()) {
-      <span class="badge" aria-label="muted">🎙</span>
+      <span class="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-surface-950 text-danger ring-2 ring-surface-800" [style.width.px]="badgeSize()" [style.height.px]="badgeSize()" aria-label="muted"><app-icon name="mic-off" [size]="badgeSize() * 0.62" [stroke]="2.5" /></span>
     }
-  `,
-  styles: `
-    :host { position: relative; display: inline-block; line-height: 0; flex: none; }
-    .circle { border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; line-height: 1; user-select: none; box-shadow: 0 0 0 0 transparent; transition: box-shadow 0.12s; }
-    /* Vòng xanh 3px + quầng sáng mềm khi đang nói */
-    .circle.speaking { box-shadow: 0 0 0 3px #23a559, 0 0 12px 3px rgba(35, 165, 89, 0.55); }
-    .badge { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #1e1f22; font-size: 9px; line-height: 16px; text-align: center; color: #ed4245; }
-    .badge::after { content: ''; position: absolute; left: 3px; right: 3px; top: 50%; height: 2px; background: #ed4245; transform: rotate(-45deg); }
   `,
 })
 export class Avatar {
@@ -54,4 +50,5 @@ export class Avatar {
 
   protected readonly color = computed(() => avatarColor(this.username()));
   protected readonly initials = computed(() => initialsOf(this.username()));
+  protected readonly badgeSize = computed(() => Math.max(16, Math.round(this.size() * 0.32)));
 }

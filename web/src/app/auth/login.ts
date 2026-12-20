@@ -1,36 +1,28 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { Icon } from '../voice/icon/icon';
 import { I18n } from '../i18n/i18n.service';
 import { AuthService, LoginError } from './auth.service';
 
 @Component({
   selector: 'app-login',
+  imports: [Icon],
+  host: { class: 'flex min-h-dvh items-center justify-center bg-surface-950 bg-[radial-gradient(ellipse_at_top,rgba(88,101,242,0.18),transparent_60%)] p-3 font-sans text-text sm:p-6' },
   template: `
-    <form class="card" (submit)="$event.preventDefault(); submit(u.value, p.value)">
-      <h1>{{ i.t('login.title') }}</h1>
-      <label>{{ i.t('login.username') }}
-        <input #u name="username" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus />
+    <form class="flex w-full max-w-100 animate-pop-in flex-col gap-4 rounded-xl bg-surface-700 p-5 shadow-dialog sm:p-8" (submit)="$event.preventDefault(); submit(u.value, p.value)">
+      <div class="mx-auto grid size-12 place-items-center rounded-full bg-brand text-white"><app-icon name="headphones" [size]="26" /></div>
+      <h1 class="m-0 text-center text-2xl font-bold text-strong">{{ i.t('login.title') }}</h1>
+      <label class="caps flex flex-col gap-1.5 text-soft">{{ i.t('login.username') }}
+        <input #u class="field py-2.5 text-base" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus />
       </label>
-      <label>{{ i.t('login.password') }}
-        <input #p name="password" type="password" autocomplete="current-password" />
+      <label class="caps flex flex-col gap-1.5 text-soft">{{ i.t('login.password') }}
+        <input #p class="field py-2.5 text-base" name="password" type="password" autocomplete="current-password" />
       </label>
       @if (error()) {
-        <p class="error" role="alert">{{ i.t('login.err.' + error()) }}</p>
+        <p class="m-0 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg" role="alert">{{ i.t('login.err.' + error()) }}</p>
       }
-      <button type="submit" [disabled]="busy()">{{ i.t(busy() ? 'login.busy' : 'login.submit') }}</button>
+      <button type="submit" class="btn mt-1 py-2.5 text-base" [disabled]="busy()">{{ i.t(busy() ? 'login.busy' : 'login.submit') }}</button>
     </form>
-  `,
-  styles: `
-    :host { display: flex; min-height: 100vh; min-height: 100dvh; align-items: center; justify-content: center; background: #1e1f22; }
-    .card { width: 100%; max-width: 400px; background: #313338; padding: 32px; border-radius: 8px; display: flex; flex-direction: column; gap: 16px; }
-    h1 { margin: 0; font-size: 24px; text-align: center; }
-    label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #b5bac1; }
-    input { background: #1e1f22; color: var(--fg); border: 0; border-radius: 4px; padding: 10px; font-size: 16px; text-transform: none; }
-    input:focus { outline: 2px solid #5865f2; }
-    button { background: #5865f2; padding: 11px; border-radius: 4px; }
-    .error { margin: 0; }
-    /* 375 px: thẻ gần full rộng, ô nhập 16 px (không bị iOS/Android tự zoom khi focus) và cao >= 44 px */
-    @media (max-width: 480px) { :host { padding: 12px; } .card { padding: 20px; } input, button { min-height: 44px; font-size: 16px; } }
   `,
 })
 export class Login {

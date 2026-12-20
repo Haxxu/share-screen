@@ -1,19 +1,21 @@
 import { Routes } from '@angular/router';
-import { Login } from './auth/login';
 import { authGuard } from './auth/auth.guard';
-import { Share } from './share/share';
-import { Shell } from './voice/shell/shell';
-import { VoiceSpike } from './spike/voice-spike';
-import { View } from './view/view';
+
+// Mỗi trang là một chunk riêng: trang đăng nhập và người xem khách không tải code voice (và ngược lại).
+const login = () => import('./auth/login').then((m) => m.Login);
+const shell = () => import('./voice/shell/shell').then((m) => m.Shell);
+const share = () => import('./share/share').then((m) => m.Share);
+const view = () => import('./view/view').then((m) => m.View);
+const spike = () => import('./spike/voice-spike').then((m) => m.VoiceSpike);
 
 export const routes: Routes = [
-  { path: 'login', component: Login },
-  { path: 'app', component: Shell, canActivate: [authGuard] },
-  { path: 'app/:serverId', component: Shell, canActivate: [authGuard] },
-  { path: 'share', component: Share },
-  { path: 'view/:code', component: View },
-  { path: 'view', component: View },
+  { path: 'login', loadComponent: login },
+  { path: 'app', loadComponent: shell, canActivate: [authGuard] },
+  { path: 'app/:serverId', loadComponent: shell, canActivate: [authGuard] },
+  { path: 'share', loadComponent: share },
+  { path: 'view/:code', loadComponent: view },
+  { path: 'view', loadComponent: view },
   // Trang đo V0, xoá sau V0.
-  { path: 'spike/voice', component: VoiceSpike },
+  { path: 'spike/voice', loadComponent: spike },
   { path: '', pathMatch: 'full', redirectTo: 'app' },
 ];

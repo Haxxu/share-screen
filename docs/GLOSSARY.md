@@ -78,6 +78,9 @@ Each entry: short meaning · where it shows up in this project · stage.
 | **Hang time** | How long a gate stays open after the level drops, so word endings are not cut | ~300 ms for Voice Activity | V2 |
 | **Push to Talk (PTT)** | Transmit only while a key is held, with a release delay. Browsers only see keys while the page has focus | Switch in settings (VD15); releases on `blur` | V2 |
 | **Go Live / opt-in fan-out** | One member streams; others choose to watch. Each watcher is one more send (and, in P2P, one more encode) | Discord-style streams, capped at 3 watchers (VD17) | V4 |
+| **AudioWorklet** | JavaScript that runs on the browser's audio rendering thread, block by block (128 samples), not on the page's main thread | Voice Activity gate: not slowed down when the tab is in the background | Perf |
+| **Timer throttling** | Browsers slow `setTimeout`/`setInterval` in background tabs (about once per second, less after minutes) to save battery | Why the old 20 ms mic loop could cut first words | Perf |
+| **Lazy loading (code splitting)** | Split the app into chunks downloaded only when a route needs them | Login / guest pages do not download the voice code | Perf |
 
 ## Backend / system design
 

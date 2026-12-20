@@ -152,6 +152,7 @@ export class VoiceService {
   private joining = false;
   private speakTimer: ReturnType<typeof setInterval> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private visListener: (() => void) | undefined;
   private lastRejoinNudge = 0;
   private kickSentAt = 0;
   private micKeyApplied = '';
@@ -373,9 +374,9 @@ export class VoiceService {
   }
 
   private shutdownMedia(): void {
-    clearInterval(this.speakTimer);
-    clearInterval(this.pingTimer);
-    this.speakTimer = this.pingTimer = undefined;
+    this.stopTimers();
+    if (this.visListener) document.removeEventListener('visibilitychange', this.visListener);
+    this.visListener = undefined;
     this.mic?.dispose(); // tắt mic thật: đèn mic của Chrome phải tắt
     this.mic = null;
     this.out?.close();
@@ -563,6 +564,7 @@ export class VoiceService {
     this.peers.delete(user);
     this.out?.detach(user);
     this.rebuilds.delete(user);
+    this.lastSpoke.delete(user);
     if (forgetGen) this.lastGen.delete(user);
     this.peerStatus.update((s) => {
       const { [user]: _gone, ...rest } = s;
@@ -626,9 +628,30 @@ export class VoiceService {
 
   // ---------- Đo: vòng sáng nói + ping ----------
 
+  /**
+   * Hai vòng này chỉ vẽ UI (vòng sáng, ping) nên tạm dừng khi tab ẩn. KHÔNG ảnh hưởng âm thanh: cổng mic nằm
+   * trong AudioWorklet (MicEngine), còn âm thanh nhận đi thẳng qua WebRTC → Web Audio.
+   */
   private startLoops(): void {
+    if (!this.visListener) {
+      this.visListener = () => (document.hidden ? this.stopTimers() : this.startTimers());
+      document.addEventListener('visibilitychange', this.visListener);
+    }
+    if (!document.hidden) this.startTimers();
+  }
+
+  private startTimers(): void {
     if (!this.speakTimer) this.speakTimer = setInterval(() => this.pollSpeaking(), SPEAK_POLL_MS);
-    if (!this.pingTimer) this.pingTimer = setInterval(() => void this.pollPing(), PING_POLL_MS);
+    if (!this.pingTimer) {
+      this.pingTimer = setInterval(() => void this.pollPing(), PING_POLL_MS);
+      void this.pollPing(); // tab vừa hiện lại: cập nhật ngay, khỏi đợi 2 s
+    }
+  }
+
+  private stopTimers(): void {
+    clearInterval(this.speakTimer);
+    clearInterval(this.pingTimer);
+    this.speakTimer = this.pingTimer = undefined;
   }
 
   private pollSpeaking(): void {

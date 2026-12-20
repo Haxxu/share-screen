@@ -2,6 +2,7 @@ import { Component, inject, input, signal } from '@angular/core';
 import { I18n } from '../../i18n/i18n.service';
 import { SrcObjectDirective } from '../../webrtc/src-object.directive';
 import { RosterEntry, VoiceService } from '../voice.service';
+import { Icon } from '../icon/icon';
 import { QualityControls } from './quality-controls';
 import { StreamService } from './stream.service';
 
@@ -12,22 +13,23 @@ import { StreamService } from './stream.service';
  */
 @Component({
   selector: 'app-stream-tile',
-  imports: [SrcObjectDirective, QualityControls],
+  imports: [SrcObjectDirective, QualityControls, Icon],
+  host: { class: 'flex w-full flex-col items-center gap-2' },
   template: `
-    <div class="badges" (click)="$event.stopPropagation()">
-      <span class="badge">LIVE</span>
-      <span class="eye" [title]="i.t('stream.watchers')">👁 {{ m().watchers ?? 0 }}</span>
+    <div class="flex items-center gap-2" (click)="$event.stopPropagation()">
+      <span class="badge-live text-[11px]">LIVE</span>
+      <span class="inline-flex items-center gap-1 text-[13px] text-soft" [title]="i.t('stream.watchers')"><app-icon name="eye" [size]="15" /> {{ m().watchers ?? 0 }}</span>
     </div>
     @if (m().isMe) {
-      <div class="own" (click)="$event.stopPropagation()">
-        <div class="you">{{ i.t('stream.youAreLive') }}</div>
+      <div class="flex w-full cursor-default flex-col gap-1.5 text-left" (click)="$event.stopPropagation()">
+        <div class="text-center font-bold text-danger-fg">{{ i.t('stream.youAreLive') }}</div>
         @if (s.capture(); as c) {
-          <video class="mini" [appSrcObject]="c" autoplay playsinline [muted]="true"></video>
+          <video class="max-h-32 w-full rounded-md bg-black object-contain" [appSrcObject]="c" autoplay playsinline [muted]="true"></video>
         }
         @for (w of s.watcherInfo(); track w.name) {
-          <div class="w">
-            <span [title]="w.name">👁 {{ voice.nameOf(w.name) }}</span>
-            <span class="st" [class.bad]="w.state === 'failed'">
+          <div class="flex justify-between gap-2 text-[13px]">
+            <span class="inline-flex min-w-0 items-center gap-1" [title]="w.name"><app-icon name="eye" [size]="14" /> <span class="truncate">{{ voice.nameOf(w.name) }}</span></span>
+            <span class="text-xs" [class]="w.state === 'failed' ? 'text-live' : 'text-muted'">
               @if (s.outStats()[w.name]; as st) {
                 {{ st.fps ?? '–' }} fps · {{ st.bitrateKbps != null ? (st.bitrateKbps / 1000).toFixed(1) : '–' }} Mbps@if (st.limitation !== 'none' && st.limitation !== '?') { · {{ st.limitation }} }
               } @else {
@@ -36,46 +38,27 @@ import { StreamService } from './stream.service';
             </span>
           </div>
         } @empty {
-          <div class="muted small">{{ i.t('stream.noWatchers') }}</div>
+          <div class="text-[13px] text-muted">{{ i.t('stream.noWatchers') }}</div>
         }
-        <div class="btns">
+        <div class="flex flex-wrap gap-1.5">
           @if (s.hasAudio()) {
-            <button type="button" class="alt" [class.off]="!s.sendAudio()" (click)="s.toggleAudio()">{{ s.sendAudio() ? i.t('audio.sending') : i.t('audio.off') }}</button>
+            <button type="button" class="btn btn-sm" [class]="s.sendAudio() ? 'btn-secondary' : 'btn-danger'" (click)="s.toggleAudio()">{{ s.sendAudio() ? i.t('audio.sending') : i.t('audio.off') }}</button>
           }
-          <button type="button" class="alt" (click)="quality.set(!quality())">⚙ {{ i.t('share.quality') }}</button>
-          <button type="button" class="stop" (click)="s.stop()">{{ i.t('stream.stop') }}</button>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="quality.set(!quality())"><app-icon name="settings" [size]="14" /> {{ i.t('share.quality') }}</button>
+          <button type="button" class="btn btn-danger btn-sm" (click)="s.stop()">{{ i.t('stream.stop') }}</button>
         </div>
         @if (s.hasAudio() && s.sendAudio() && s.audioSource() === 'system') {
-          <p class="warn small">{{ i.t('stream.echoShort') }}</p>
+          <p class="m-0 text-[13px] text-warn">{{ i.t('stream.echoShort') }}</p>
         }
         @if (quality()) {
           <app-quality-controls [live]="true" />
         }
       </div>
     } @else {
-      <button type="button" class="watch" [disabled]="full()" (click)="$event.stopPropagation(); s.watch(m().username)">
+      <button type="button" class="btn btn-success px-3.5 py-1.5" [disabled]="full()" (click)="$event.stopPropagation(); s.watch(m().username)">
         {{ full() ? i.t('stream.full') : i.t('stream.watch') }}
       </button>
     }
-  `,
-  styles: `
-    :host { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
-    .badges { display: flex; align-items: center; gap: 8px; }
-    .badge { background: #ed4245; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; padding: 2px 6px; border-radius: 4px; }
-    .eye { font-size: 13px; color: #b5bac1; }
-    .watch { background: #23a559; padding: 6px 14px; }
-    .watch:disabled { background: #404249; }
-    .own { width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: default; }
-    .you { font-weight: 700; color: #f38688; text-align: center; }
-    .mini { width: 100%; max-height: 130px; background: #000; border-radius: 6px; object-fit: contain; }
-    .w { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
-    .st { color: #949ba4; font-size: 12px; }
-    .st.bad { color: #ed4245; }
-    .btns { display: flex; flex-wrap: wrap; gap: 6px; }
-    .alt { background: #404249; padding: 4px 8px; font-size: 12px; }
-    .alt.off { background: #ed4245; }
-    .stop { background: #ed4245; padding: 4px 10px; font-size: 12px; }
-    .warn { color: #e3b341; margin: 0; }
   `,
 })
 export class StreamTile {

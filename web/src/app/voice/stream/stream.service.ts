@@ -165,6 +165,8 @@ export class StreamService {
     });
 
     const timer = setInterval(() => {
+      // Chỉ vẽ UI: bỏ qua khi tab ẩn, hoặc khi không phát/không xem/không chụp gì (ngoài kênh).
+      if (document.hidden || (!this.capture() && !this.out.size && !this.inLink && !this.inStats())) return;
       this.refreshSurface();
       void this.pollStats();
     }, STATS_MS);
