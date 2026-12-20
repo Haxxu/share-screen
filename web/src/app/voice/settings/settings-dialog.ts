@@ -1,9 +1,9 @@
-import { Component, DestroyRef, HostListener, computed, inject, output, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
 import { I18n } from '../../i18n/i18n.service';
 import { stopStream } from '../../webrtc/webrtc';
 import { Icon } from '../icon/icon';
+import { LogoutService } from '../logout.service';
 import { AudioSettingsService } from '../audio-settings.service';
 
 type Tab = 'voice' | 'account';
@@ -110,13 +110,19 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
     </div>
   `,
 })
-export class SettingsDialog {
+export class SettingsDialog implements OnInit {
   protected readonly i = inject(I18n);
   protected readonly cfg = inject(AudioSettingsService);
   protected readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
+  private readonly session = inject(LogoutService);
 
   readonly closed = output<void>();
+  /** Mở thẳng tab nào (menu tài khoản → 'account'). Input chỉ có giá trị từ ngOnInit, không phải constructor. */
+  readonly initialTab = input<Tab>('voice');
+
+  ngOnInit(): void {
+    this.tab.set(this.initialTab());
+  }
 
   protected readonly s = this.cfg.settings;
   protected readonly tab = signal<Tab>('voice');
@@ -273,8 +279,7 @@ export class SettingsDialog {
   }
 
   protected async logout(): Promise<void> {
-    await this.auth.logout();
     this.closed.emit();
-    await this.router.navigate(['/login']);
+    await this.session.logoutEverywhere(); // cùng đường với menu tài khoản: rời voice → logout → /login
   }
 }

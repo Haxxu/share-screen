@@ -5,6 +5,7 @@ import { AuthService } from '../../auth/auth.service';
 import { I18n } from '../../i18n/i18n.service';
 import { ServerMessage, SignalingService } from '../../webrtc/signaling.service';
 import { CLOSE_SESSION_EXPIRED } from '../voice-protocol';
+import { LogoutService } from '../logout.service';
 import { VoiceService } from '../voice.service';
 import { GoLiveDialog } from '../stream/go-live-dialog';
 import { StreamService } from '../stream/stream.service';
@@ -20,7 +21,7 @@ import { VoiceStage } from './voice-stage';
  */
 @Component({
   selector: 'app-shell',
-  providers: [SignalingService, VoiceService, StreamService],
+  providers: [SignalingService, VoiceService, StreamService, LogoutService],
   imports: [ServerRail, ChannelSidebar, VoiceStage, UserPanel, VoiceConnectedPanel, GoLiveDialog],
   template: `
     <app-server-rail class="col-start-1 row-span-2 row-start-1 phone:row-span-1" [class]="view() === 'stage' ? 'phone:hidden' : ''" [servers]="voice.servers()" [activeId]="server()?.id" (select)="selectServer($event)" />
