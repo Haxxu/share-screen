@@ -31,13 +31,13 @@ export function initialsOf(username: string): string {
   host: { class: 'relative inline-block shrink-0 leading-none' },
   template: `
     <!-- Vòng xanh 3px + quầng sáng mềm khi đang nói (shadow-speaking) -->
-    <div class="flex items-center justify-center rounded-full leading-none font-bold text-white transition-shadow duration-150 select-none" [class.shadow-speaking]="speaking() && !muted() && !deafened()" [style.background]="color()" [style.width.px]="size()" [style.height.px]="size()" [style.font-size.px]="size() * 0.42">
+    <div class="flex items-center justify-center rounded-full leading-none font-bold text-white transition-shadow duration-150 select-none [text-shadow:0_1px_1px_rgba(0,0,0,0.3)]" [class.shadow-avatar-sm]="!lit() && !large()" [class.shadow-avatar-lg]="!lit() && large()" [class.shadow-speaking-sm]="lit() && !large()" [class.shadow-speaking-lg]="lit() && large()" [style.background-color]="color()" [style.background-image]="sheen" [style.width.px]="size()" [style.height.px]="size()" [style.font-size.px]="size() * 0.42">
       {{ initials() }}
     </div>
     @if (deafened()) {
-      <span class="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-surface-950 text-danger ring-2 ring-surface-800" [style.width.px]="badgeSize()" [style.height.px]="badgeSize()" aria-label="deafened"><app-icon name="headphones-off" [size]="badgeSize() * 0.62" [stroke]="2.5" /></span>
+      <span class="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-surface-950 text-danger ring-2 ring-surface-800 shadow-badge" [style.width.px]="badgeSize()" [style.height.px]="badgeSize()" aria-label="deafened"><app-icon name="headphones-off" [size]="badgeSize() * 0.62" [stroke]="2.5" /></span>
     } @else if (muted()) {
-      <span class="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-surface-950 text-danger ring-2 ring-surface-800" [style.width.px]="badgeSize()" [style.height.px]="badgeSize()" aria-label="muted"><app-icon name="mic-off" [size]="badgeSize() * 0.62" [stroke]="2.5" /></span>
+      <span class="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-surface-950 text-danger ring-2 ring-surface-800 shadow-badge" [style.width.px]="badgeSize()" [style.height.px]="badgeSize()" aria-label="muted"><app-icon name="mic-off" [size]="badgeSize() * 0.62" [stroke]="2.5" /></span>
     }
   `,
 })
@@ -48,6 +48,10 @@ export class Avatar {
   readonly muted = input(false);
   readonly deafened = input(false);
 
+  /** Highlight trên-trái + bóng dưới-phải phủ lên màu nền (3D nhẹ). */
+  protected readonly sheen = 'radial-gradient(circle at 30% 25%, rgba(255,255,255,0.22), rgba(255,255,255,0) 55%), linear-gradient(145deg, rgba(255,255,255,0.06), rgba(0,0,0,0.16))';
+  protected readonly large = computed(() => this.size() >= 64);
+  protected readonly lit = computed(() => this.speaking() && !this.muted() && !this.deafened());
   protected readonly color = computed(() => avatarColor(this.username()));
   protected readonly initials = computed(() => initialsOf(this.username()));
   protected readonly badgeSize = computed(() => Math.max(16, Math.round(this.size() * 0.32)));
