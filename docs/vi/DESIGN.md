@@ -24,6 +24,8 @@ Mỗi thứ đều hợp lý, nhưng làm **tất cả cùng lúc** chính là o
 | Đóng gói | Chạy tay | Docker Compose | |
 | Thiết bị xem | Chrome Windows | + Chrome Android | |
 
+📌 **Cập nhật 2026-12-20:** tính năng tiếp theo là **voice channel** (2–5 người, đăng nhập username/password với tài khoản trong config, giao diện kiểu Discord, mute/deafen, chọn thiết bị, khử ồn), design ở [VOICE.md](VOICE.md). Share màn hình theo tài liệu này không đổi; "Go Live" từ voice channel (GĐ V4) dùng lại luồng Room. D4 ("không có tài khoản") vẫn đúng cho khách xem share màn hình; voice thêm tài khoản trong file config (VD10). Chat làm sau voice ([VOICE.md §12](VOICE.md#12-sau-này-text-chat-chỉ-phác-thảo)).
+
 ❓ **Bạn chốt bảng này** (sửa ô nào không đồng ý). Sơ đồ high-level sẽ vẽ cho cột **MVP**, rồi chỉ ra chỗ mở rộng sang V2/Later.
 
 ---
@@ -47,7 +49,7 @@ Mỗi thứ đều hợp lý, nhưng làm **tất cả cùng lúc** chính là o
 ✅ **To hơn mà vẫn sạch (đo offline, 3 mức nguồn):** chuỗi xử lý là gain → compressor (8:1, -36 dB) → make-up ×2 → limiter (-1 dB). So với bản compressor 4:1 trước đó, nguồn nhỏ to hơn khoảng 30 % (RMS 0.211 → 0.275), nguồn to hết hẳn rè (130 → 0 mẫu). Phía gửi cũng nâng bitrate Opus từ ~32 kbps (mặc định cho giọng nói) lên 128 kbps bằng `setParameters`.
 → Cần một **spike** (thử nhanh) ở GĐ1 để kiểm chứng. Cách lách nếu cần: cho Discord phát ra một thiết bị âm thanh khác.
 
-**Out of scope (MVP):** recording · chat text · người xem chọn độ phân giải · share từ điện thoại · đăng nhập tài khoản · …(bạn thêm)
+**Out of scope (MVP):** recording · chat text · người xem chọn độ phân giải · share từ điện thoại · đăng nhập tài khoản (cho share màn hình; voice có tài khoản trong file config, xem [VOICE.md](VOICE.md) VD10) · …(bạn thêm)
 
 ---
 

@@ -1,4 +1,4 @@
-import { Component, effect, inject } from '@angular/core';
+import { Component, computed, effect, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -25,11 +25,14 @@ export class App {
     { initialValue: this.router.url },
   );
 
+  /** Trang toàn màn hình kiểu Discord (/app, /login): không hiện thanh nav của Share/View. */
+  protected readonly fullscreen = computed(() => /^\/(app|login)(\/|\?|$)/.test(this.url()));
+
   constructor() {
     // Tiêu đề tab theo trang + ngôn ngữ: đổi ngôn ngữ hay chuyển trang đều cập nhật.
     effect(() => {
       const url = this.url();
-      const key = url.startsWith('/view') ? 'view.title' : 'share.title';
+      const key = url.startsWith('/view') ? 'view.title' : this.fullscreen() ? 'voice.title' : 'share.title';
       document.title = `${this.i.t(key)} · Screen Share`;
     });
   }

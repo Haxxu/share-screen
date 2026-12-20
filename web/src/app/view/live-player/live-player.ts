@@ -41,6 +41,8 @@ function loadVolume(): number {
 })
 export class LivePlayer {
   readonly stream = input.required<MediaStream | null>();
+  /** Ép tắt tiếng từ bên ngoài (vd: Go Live khi người xem đang deafen). Mặc định false → /view không đổi. */
+  readonly forceMute = input(false);
   /** Báo độ phân giải thật của video (đổi khi encoder hạ/nâng chất lượng). */
   readonly resolution = output<string>();
 
@@ -71,7 +73,7 @@ export class LivePlayer {
 
   constructor() {
     effect(() => {
-      const muted = this.muted();
+      const muted = this.muted() || this.forceMute();
       const volume = this.volume();
       if (this.webAudio() && this.gain) {
         // Đổi âm lượng mượt trong 50 ms, tránh tiếng "bụp" khi kéo thanh trượt

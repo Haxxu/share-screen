@@ -7,6 +7,10 @@ import dev.screenshare.signaling.room.Room;
 import dev.screenshare.signaling.room.RoomRegistry;
 import dev.screenshare.signaling.room.RoomRegistry.JoinResult;
 import dev.screenshare.signaling.room.RoomRegistry.ResumeResult;
+import dev.screenshare.signaling.auth.SessionHandshakeInterceptor;
+import dev.screenshare.signaling.voice.VoiceHandler;
+import dev.screenshare.signaling.wire.Incoming;
+import dev.screenshare.signaling.wire.SessionSender;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.concurrent.Executors;
@@ -29,7 +33,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -56,7 +59,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     // Thuộc tính lưu trên từng session
-    private static final String ATTR_SAFE = "safe";
+    private static final String ATTR_SAFE = SessionSender.ATTR_SAFE;
     private static final String ATTR_ROLE = "role";
     private static final String ATTR_ROOM = "room";
     private static final String ATTR_VIEWER = "viewerId";
@@ -66,6 +69,8 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     private final RoomRegistry rooms;
     private final IceServerProvider ice;
+    private final VoiceHandler voice;
+    private final SessionSender sender;
     private final PasswordGate shareGate;
     private final PasswordGate viewGate;
     /** Mọi kết nối đang mở, để quét định kỳ tìm kết nối chết lặng. */
@@ -84,21 +89,19 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     public SignalingHandler(RoomRegistry rooms, IceServerProvider ice,
             @Qualifier("shareGate") PasswordGate shareGate, @Qualifier("viewGate") PasswordGate viewGate,
-            ObjectMapper json, SignalingProperties props,
+            ObjectMapper json, SignalingProperties props, VoiceHandler voice, SessionSender sender,
             @Value("${signaling.room-grace:60s}") Duration roomGrace) {
         this.roomGrace = roomGrace;
         this.rooms = rooms;
         this.ice = ice;
+        this.voice = voice;
+        this.sender = sender;
         this.shareGate = shareGate;
         this.viewGate = viewGate;
         this.json = json;
         this.maxMessageBytes = props.maxMessageBytes();
         scheduler.scheduleWithFixedDelay(this::closeIdleSessions, 20, 20, TimeUnit.SECONDS);
     }
-
-    /** Tin client gửi lên. Field nào không dùng thì null. */
-    record Incoming(String type, String code, String viewerId, String to, String password, String ownerToken,
-            Boolean connected, Boolean mobile, JsonNode data) {}
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
@@ -150,7 +153,14 @@ public class SignalingHandler extends TextWebSocketHandler {
             case "offer", "answer", "ice-candidate" -> relay(session, msg);
             case "stream-started" -> setStreamState(session, Room.State.LIVE, "stream-started");
             case "stream-stopped" -> setStreamState(session, Room.State.WAITING, "stream-stopped");
-            default -> sendError(session, "UNKNOWN_TYPE", "Không hỗ trợ type này");
+            // Mọi tin voice-* do VoiceHandler lo (kiểm tra đăng nhập nằm ở đó).
+            default -> {
+                if (msg.type().startsWith("voice-")) {
+                    voice.handle(session, msg);
+                } else {
+                    sendError(session, "UNKNOWN_TYPE", "Không hỗ trợ type này");
+                }
+            }
         }
     }
 
@@ -305,6 +315,13 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     /** offer / answer / ice-candidate: server KHÔNG đọc nội dung SDP, chỉ chuyển đúng người nhận. */
     private void relay(WebSocketSession session, Incoming msg) throws IOException {
+        // Người đã đăng nhập mà KHÔNG có vai trò trong phòng share → đây là relay giữa các thành viên kênh voice.
+        // Khách (không username) và sharer/viewer vẫn đi đường phòng như cũ.
+        if (session.getAttributes().get(ATTR_ROLE) == null
+                && session.getAttributes().get(SessionHandshakeInterceptor.ATTR_USERNAME) != null) {
+            voice.relay(session, msg);
+            return;
+        }
         Optional<Room> room = roomOf(session);
         if (room.isEmpty()) {
             sendError(session, "NOT_IN_ROOM", "Chưa vào phòng");
@@ -391,6 +408,8 @@ public class SignalingHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession raw, CloseStatus status) throws IOException {
         open.remove(raw.getId());
+        // Voice: giữ chỗ trong kênh một lúc (grace) rồi mới xoá; đồng thời huỷ đăng ký push voice-servers.
+        voice.onClosed(raw);
         Object role = raw.getAttributes().get(ATTR_ROLE);
         String code = (String) raw.getAttributes().get(ATTR_ROOM);
         if (code == null) return;
@@ -442,23 +461,15 @@ public class SignalingHandler extends TextWebSocketHandler {
 
     /** Luôn gửi qua bản đã bọc (thread-safe), dù Spring đưa vào session gốc. */
     private static WebSocketSession safe(WebSocketSession raw) {
-        Object safe = raw.getAttributes().get(ATTR_SAFE);
-        return safe instanceof WebSocketSession s ? s : raw;
+        return SessionSender.safe(raw);
     }
 
     private void send(WebSocketSession session, Map<String, ?> payload) throws IOException {
-        WebSocketSession target = safe(session);
-        if (target.isOpen()) {
-            target.sendMessage(new TextMessage(json.writeValueAsString(payload)));
-        }
+        sender.send(session, payload);
     }
 
     private void sendQuietly(WebSocketSession session, Map<String, ?> payload) {
-        try {
-            send(session, payload);
-        } catch (IOException | IllegalStateException e) {
-            log.debug("send failed: {}", e.toString());
-        }
+        sender.sendQuietly(session, payload);
     }
 
     private void sendError(WebSocketSession session, String code, String message) throws IOException {
@@ -488,7 +499,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     }
 
     /** IP là dữ liệu cá nhân → log chỉ giữ nửa đầu, đủ để phân biệt "cùng một người hay người lạ". */
-    static String maskIp(String ip) {
+    public static String maskIp(String ip) {
         if (ip == null) return "unknown";
         if (ip.contains(".")) {
             String[] p = ip.split("\\.");

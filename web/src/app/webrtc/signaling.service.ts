@@ -1,5 +1,6 @@
 import { Injectable, OnDestroy, signal } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
+import type { VoiceServerMessage } from '../voice/voice-protocol';
 
 /** Tin server gửi xuống (DESIGN §5). */
 export type ServerMessage =
@@ -10,6 +11,7 @@ export type ServerMessage =
   | { type: 'offer' | 'answer'; from: string; data: SignalDescription }
   | { type: 'ice-candidate'; from: string; data: SignalCandidate }
   | { type: 'stream-started' | 'stream-stopped' | 'room-closed' }
+  | VoiceServerMessage
   | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 
@@ -18,8 +20,9 @@ export type ServerMessage =
  * Answer/candidate mang gen cũ (của kết nối đã bỏ) sẽ bị bên nhận bỏ qua, không áp nhầm vào kết nối mới.
  * Server không đọc data, chỉ chuyển tiếp nguyên vẹn nên thêm field ở đây không cần sửa server.
  */
-export type SignalDescription = RTCSessionDescriptionInit & { gen: number; iceRestart?: boolean };
-export type SignalCandidate = RTCIceCandidateInit & { gen: number };
+/** pc = tên kết nối (voice: 'voice'; Go Live sau này dùng giá trị khác). Room cũ không gửi field này. */
+export type SignalDescription = RTCSessionDescriptionInit & { gen: number; iceRestart?: boolean; pc?: string };
+export type SignalCandidate = RTCIceCandidateInit & { gen: number; pc?: string };
 
 export type SocketState = 'connecting' | 'open' | 'reconnecting' | 'gave-up' | 'closed';
 

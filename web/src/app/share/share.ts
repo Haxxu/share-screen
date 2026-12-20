@@ -5,61 +5,31 @@ import { SrcObjectDirective } from '../webrtc/src-object.directive';
 import { I18n } from '../i18n/i18n.service';
 import { SenderStats, StatsSample, readSenderStats } from '../webrtc/stats';
 import { PeerLink, describeRoute, describeTrack, getSelectedRoute, stopStream } from '../webrtc/webrtc';
-
-/**
- * Chất lượng = ĐỘ PHÂN GIẢI × FPS, chọn độc lập (GĐ4).
- * Bitrate tự tính: pixel/giây × ~0.07 bit/pixel (DESIGN §3), tối thiểu 2 Mbps, tối đa 25 Mbps.
- * ⚠️ Trần 25 Mbps < budget ~40 Mbps (≈ 65% download ~64 Mbps của người xem).
- */
-export interface Resolution {
-  id: string;
-  width: number;
-  height: number;
-}
-export const RESOLUTIONS: Resolution[] = [
-  { id: '1440p', width: 2560, height: 1440 },
-  { id: '1080p', width: 1920, height: 1080 },
-  { id: '720p', width: 1280, height: 720 },
-];
-/** 90fps: chỉ đạt được nếu màn hình ≥ 90Hz VÀ Chrome chịu chụp nhanh vậy, xem số thật ở panel. */
-export const FRAMERATES = [30, 60, 90] as const;
-
-const BITS_PER_PIXEL = 0.07;
-const MIN_BITRATE = 2_000_000;
-const MAX_BITRATE = 25_000_000;
-
-export function bitrateFor(r: Resolution, fps: number): number {
-  const raw = r.width * r.height * fps * BITS_PER_PIXEL;
-  return Math.min(MAX_BITRATE, Math.max(MIN_BITRATE, Math.round(raw / 500_000) * 500_000));
-}
-
-/** motion = game/video: ưu tiên giữ fps. detail = chữ/code: ưu tiên giữ độ nét, chấp nhận giảm fps. */
-export type ContentMode = 'motion' | 'detail';
-
-/**
- * Codec (GĐ4 phần 2). VP8 là mặc định của Chrome nhưng thường chỉ encode bằng CPU (libvpx).
- * H.264 / AV1 có thể encode bằng CARD ĐỒ HOẠ (hardware) → CPU nhẹ, giữ được 1440p60.
- * 'auto' = để Chrome tự chọn (thường VP8).
- */
-export type CodecChoice = 'auto' | 'H264' | 'AV1' | 'VP9' | 'VP8';
-const CODEC_CHOICES: CodecChoice[] = ['auto', 'H264', 'AV1', 'VP9', 'VP8'];
+// Phần chụp + chất lượng đã rút sang capture.ts để Go Live (voice) dùng chung, hành vi không đổi.
+import {
+  AudioSource,
+  CodecChoice,
+  ContentMode,
+  FRAMERATES,
+  RESOLUTIONS,
+  Resolution,
+  applyEncodingLimits,
+  bitrateFor,
+  detectAudioSource,
+  displayMediaOptions,
+  preferCodec,
+  presetOf,
+  supportedCodecChoices,
+  videoConstraints,
+} from '../webrtc/capture';
 
 const RES_KEY = 'shareResolution';
 const FPS_KEY = 'shareFps';
 const MODE_KEY = 'shareMode';
 const CODEC_KEY = 'shareCodec';
-/** Trần bitrate âm thanh (Opus): 128 kbps = chất lượng nhạc, thay cho ~32 kbps mặc định dành cho giọng nói. */
-const AUDIO_BITRATE = 128_000;
 /** Có gửi âm thanh cho người xem không (nhớ cho lần sau). */
 const AUDIO_KEY = 'shareAudio';
 
-/**
- * Nguồn âm thanh đang gửi. Đoán từ LOẠI thứ đang share (displaySurface), vì Chrome không cho biết trực tiếp:
- *  - browser (một tab)        → chỉ tiếng của tab đó
- *  - monitor / window + audio → âm thanh TOÀN HỆ THỐNG: có cả giọng người khác phát ra từ Discord
- *    → người xem nghe lại giọng mình (echo). Lỗi bạn bè gặp thật khi dùng.
- */
-export type AudioSource = 'none' | 'tab' | 'window' | 'system' | 'unknown';
 /** sessionStorage: chỉ nhớ trong TAB này, đóng tab là quên (khác localStorage nhớ mãi). */
 const PASSWORD_KEY = 'sharePassword';
 /** Phòng đang giữ (code + ownerToken), sessionStorage: F5 vẫn còn → lấy lại đúng phòng cũ (GĐ6). */
@@ -108,17 +78,11 @@ export class Share {
   protected readonly resolution = signal<Resolution>(RESOLUTIONS.find((r) => r.id === localStorage.getItem(RES_KEY)) ?? RESOLUTIONS[0]);
   protected readonly fps = signal<number>(FRAMERATES.find((f) => String(f) === localStorage.getItem(FPS_KEY)) ?? 60);
   /** Cấu hình đang dùng = độ phân giải × fps, bitrate tự tính. */
-  protected readonly preset = computed(() => {
-    const r = this.resolution();
-    const fps = this.fps();
-    return { width: r.width, height: r.height, fps, maxBitrate: bitrateFor(r, fps) };
-  });
+  protected readonly preset = computed(() => presetOf(this.resolution(), this.fps()));
   protected readonly mode = signal<ContentMode>(localStorage.getItem(MODE_KEY) === 'motion' ? 'motion' : 'detail');
   protected readonly codec = signal<CodecChoice>((localStorage.getItem(CODEC_KEY) as CodecChoice) ?? 'auto');
   /** Chỉ hiện codec mà trình duyệt này encode được. */
-  protected readonly codecChoices = CODEC_CHOICES.filter(
-    (c) => c === 'auto' || (RTCRtpSender.getCapabilities('video')?.codecs ?? []).some((x) => x.mimeType === `video/${c}`),
-  );
+  protected readonly codecChoices = supportedCodecChoices();
   protected readonly error = signal('');
   /** Server yêu cầu mật khẩu (GĐ5) → hiện ô nhập, ẩn phần còn lại. */
   protected readonly needPassword = signal(false);
@@ -128,19 +92,9 @@ export class Share {
   protected readonly hasAudio = computed(() => (this.stream()?.getAudioTracks().length ?? 0) > 0);
   /** Loại thứ đang share: browser (tab) / window / monitor. Cập nhật mỗi giây vì có thể đổi giữa chừng. */
   protected readonly surface = signal<string | undefined>(undefined);
-  protected readonly audioSource = computed<AudioSource>(() => {
-    if (!this.hasAudio()) return 'none';
-    const s = this.surface();
-    if (s === 'browser') return 'tab';
-    if (s === 'monitor') return 'system';
-    if (s === 'window') {
-      // Cửa sổ: Chrome có thể đã cho âm thanh RIÊNG cửa sổ (windowAudio) hoặc lùi về âm thanh hệ thống.
-      // Không có API báo thẳng → đoán theo tên track: track hệ thống trên Windows thường tên "System Audio".
-      const label = this.stream()?.getAudioTracks()[0]?.label ?? '';
-      return /system/i.test(label) ? 'system' : 'window';
-    }
-    return 'unknown';
-  });
+  protected readonly audioSource = computed<AudioSource>(() =>
+    detectAudioSource(this.hasAudio(), this.surface(), this.stream()?.getAudioTracks()[0]?.label ?? ''),
+  );
   /** Gửi âm thanh hay không. Tắt bằng track.enabled = false: người xem nhận im lặng ngay, KHÔNG cần kết nối lại. */
   protected readonly sendAudio = signal(localStorage.getItem(AUDIO_KEY) !== 'off');
   /** Người xem đang dùng điện thoại (do trang View báo lên). */
@@ -289,19 +243,7 @@ export class Share {
   protected async pickScreen(): Promise<void> {
     this.error.set('');
     try {
-      const options = {
-        video: this.videoConstraints(),
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        // Chọn CỬA SỔ → xin âm thanh của RIÊNG cửa sổ đó (Chrome 141+), không phải cả hệ thống
-        // (cả hệ thống = dính giọng Discord → người xem nghe vọng). Chỉ là GỢI Ý: Chrome có thể bỏ qua
-        // trên một số nền tảng → app vẫn kiểm tra lại nguồn âm thanh thật (audioSource) và cảnh báo.
-        windowAudio: 'window',
-        // Chọn CẢ MÀN HÌNH → vẫn cho phép âm thanh hệ thống (không có lựa chọn nào khác).
-        systemAudio: 'include',
-        selfBrowserSurface: 'exclude',
-        surfaceSwitching: 'include',
-        monitorTypeSurfaces: 'include',
-      } as DisplayMediaStreamOptions;
+      const options = displayMediaOptions(this.preset());
       const stream = await navigator.mediaDevices.getDisplayMedia(options);
       const video = stream.getVideoTracks()[0];
       // Bấm "Dừng chia sẻ" trên thanh của Chrome → dừng stream (phòng vẫn giữ).
@@ -417,59 +359,12 @@ export class Share {
     }
   }
 
-  /**
-   * Sắp codec mong muốn lên ĐẦU danh sách, giữ nguyên các codec còn lại phía sau
-   * (để vẫn có đường lùi nếu bên xem không giải mã được, và giữ rtx/red/ulpfec cho chống mất gói).
-   * Phải gọi TRƯỚC khi tạo offer.
-   */
-  private preferCodec(pc: RTCPeerConnection): void {
-    const choice = this.codec();
-    if (choice === 'auto') return;
-    const transceiver = pc.getTransceivers().find((t) => t.sender.track?.kind === 'video');
-    const all = RTCRtpSender.getCapabilities('video')?.codecs;
-    if (!transceiver || !all) return;
-    const mime = `video/${choice}`;
-    const preferred = all.filter((c) => c.mimeType === mime);
-    if (!preferred.length) return;
-    transceiver.setCodecPreferences([...preferred, ...all.filter((c) => c.mimeType !== mime)]);
-  }
-
   private videoConstraints(): MediaTrackConstraints {
-    const p = this.preset();
-    // max: màn hình nhỏ hơn preset thì giữ nguyên, lớn hơn thì Chrome thu nhỏ (giữ tỉ lệ).
-    return { width: { max: p.width }, height: { max: p.height }, frameRate: { ideal: p.fps, max: p.fps } };
+    return videoConstraints(this.preset());
   }
 
-  /** Trần bitrate/fps + chiến lược hạ chất lượng theo preset và chế độ hiện tại. */
-  private async applyEncodingLimits(pc: RTCPeerConnection): Promise<void> {
-    const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-    if (!sender) return;
-    const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
-    if (!params.encodings?.length) return; // chưa negotiate xong
-    params.encodings[0].maxBitrate = this.preset().maxBitrate;
-    params.encodings[0].maxFramerate = this.preset().fps;
-    // Mạng/CPU không đủ thì hy sinh cái gì: Game → giữ fps, giảm độ nét. Chữ → giữ độ nét, giảm fps (DESIGN #4).
-    params.degradationPreference = this.mode() === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
-    await sender.setParameters(params);
-    await this.applyAudioBitrate(pc);
-  }
-
-  /**
-   * Âm thanh: WebRTC mặc định cho Opus khoảng 32 kbps, tối ưu cho GIỌNG NÓI (giống Discord call).
-   * Với nhạc/game thì nghe "mỏng", nhòe. Nâng trần lên 128 kbps (chất lượng nhạc); chỉ ~0.13 Mbps,
-   * không đáng kể so với video 7–23 Mbps. Dùng setParameters (API chuẩn), KHÔNG sửa SDP bằng tay.
-   */
-  private async applyAudioBitrate(pc: RTCPeerConnection): Promise<void> {
-    const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
-    if (!sender) return;
-    const params = sender.getParameters();
-    if (!params.encodings?.length) return;
-    params.encodings[0].maxBitrate = AUDIO_BITRATE;
-    try {
-      await sender.setParameters(params);
-    } catch (e) {
-      console.warn('Không đặt được bitrate âm thanh', e);
-    }
+  private applyEncodingLimits(pc: RTCPeerConnection): Promise<void> {
+    return applyEncodingLimits(pc, this.preset(), this.mode());
   }
 
   // ------------------------------------------------------------------ monitor
@@ -509,7 +404,7 @@ export class Share {
     peer.pc.addEventListener('connectionstatechange', () => void this.onPeerState(viewerId, peer));
 
     for (const track of stream.getTracks()) peer.pc.addTrack(track, stream);
-    this.preferCodec(peer.pc);
+    preferCodec(peer.pc, this.codec());
     await peer.pc.setLocalDescription();
     this.signaling.send({ type: 'offer', to: viewerId, data: { ...peer.pc.localDescription!.toJSON(), gen: peer.gen } });
   }

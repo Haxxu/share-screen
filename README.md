@@ -16,6 +16,14 @@ It is also a **system design learning project**: every decision has a reason, a 
 - **Self-healing**: network drops, server restarts and reloading the Share page never force viewers to reload.
 - **Basic security**: one shared password for sharer and viewers (checked on the backend, wrong tries limited per IP so a bot cannot lock your friend out), a **Kick** button per viewer, dead connections freed after ~70 s, phone-friendly viewing (screen wake lock, Picture-in-Picture, one-click 1080p + H264 when a phone is watching), 128-bit room codes, server bound to `127.0.0.1`, no secrets in the code.
 
+### Voice channels (branch `feature/voice`, see [docs/VOICE.md](docs/VOICE.md))
+
+- **Discord-like voice for 2–5 friends** at `/app`: server rail, voice channels, round avatars that light up when someone speaks, mute / deafen / disconnect, per-person volume up to 400 %.
+- **Voice Activity or Push to Talk** (switch in settings), input/output device, echo cancellation, noise suppression, auto gain, mic test.
+- **Go Live**: stream your screen to the channel at up to 1440p60; others choose **Watch Stream** (up to 3 watchers per stream, several streamers at once).
+- **Accounts** listed in `signaling/secrets.properties` (no sign-up page), signed HttpOnly cookie that survives server restarts. Needs a stable domain (`signaling.public-url`, named tunnel).
+- Add a friend: build once, run `scripts\add-user.ps1`, paste the printed `voice.users.<name>=…` line into `signaling/secrets.properties`, set `voice.session-secret` (32+ random characters), and optionally `voice.admins=<you>` to be able to remove people from voice. Step by step: [docs/VOICE-SETUP.md](docs/VOICE-SETUP.md).
+
 ## Architecture in one sentence
 
 Spring Boot only **introduces** the two browsers to each other over WebSocket (*control plane*). Video and audio travel **directly peer-to-peer** over UDP, encrypted with DTLS-SRTP (*media plane*), never through the server or Cloudflare. If the server dies, the video that is already playing keeps going.
@@ -98,6 +106,7 @@ Set them in `signaling/secrets.properties` or as environment variables (`SIGNALI
 | [docs/7D.md](docs/7D.md) | **The "7 Đ + Simplicity" framework** (Measure, Read/Write, Wait, Duplicate, Failure, Crowd, Correctness, Simplicity) and how each question led to real decisions here |
 | [docs/DESIGN.md](docs/DESIGN.md) | Requirements, back-of-envelope, diagrams, protocol, 8 decisions with trade-offs, failure modes |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 7-stage roadmap: what to build · what to review · what to learn · how to break it |
+| [docs/VOICE.md](docs/VOICE.md) | Next feature (proposed): Discord-style voice channels for 2–5 people, in the same app |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms: SDP, ICE, STUN/TURN, NAT, SFU, jitter, backoff… |
 | [docs/measurements.md](docs/measurements.md) | Real numbers: speed tests, `getStats()` before and after each optimisation (Vietnamese) |
 | [docs/JOURNAL.md](docs/JOURNAL.md) | Learning journal (Vietnamese) |

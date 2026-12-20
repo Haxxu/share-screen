@@ -15,6 +15,14 @@ App share màn hình **1440p 60fps** cho bạn bè xem bằng trình duyệt, ch
 - **Tự hồi phục**: rớt mạng, server restart, F5 trang Share đều không bắt người xem tải lại trang.
 - **Bảo mật cơ bản**: một mật khẩu chung cho người share và người xem (kiểm tra ở backend, giới hạn số lần sai theo từng IP nên bot không khoá được bạn bè), nút **Mời ra** cho từng người xem, kết nối chết được dọn sau ~70 s, xem tốt trên điện thoại (giữ màn hình sáng, Picture-in-Picture, một chạm chuyển 1080p + H264 khi có người xem bằng điện thoại), mã phòng 128 bit, server chỉ nghe `127.0.0.1`, secret không nằm trong code.
 
+### Voice channel (branch `feature/voice`, xem [docs/vi/VOICE.md](docs/vi/VOICE.md))
+
+- **Voice kiểu Discord cho 2–5 người bạn** ở `/app`: thanh server, kênh đàm thoại, avatar tròn sáng viền khi ai đó nói, mute / deafen / ngắt kết nối, volume từng người tới 400 %.
+- **Voice Activity hoặc Push to Talk** (công tắc trong setting), chọn mic/loa, khử echo, khử ồn, tự cân âm lượng, thử mic.
+- **Go Live**: stream màn hình vào kênh tới 1440p60; người khác tự chọn **Watch Stream** (tối đa 3 người xem mỗi stream, nhiều người live cùng lúc).
+- **Tài khoản** khai trong `signaling/secrets.properties` (không có trang đăng ký), cookie HttpOnly có chữ ký, sống qua cả lúc restart server. Cần domain cố định (`signaling.public-url`, named tunnel).
+- Thêm một người bạn: build một lần, chạy `scripts\add-user.ps1`, dán dòng `voice.users.<tên>=…` được in ra vào `signaling/secrets.properties`, đặt `voice.session-secret` (32+ ký tự ngẫu nhiên), và có thể thêm `voice.admins=<tên bạn>` để mời người khác ra khỏi voice. Từng bước: [docs/vi/VOICE-SETUP.md](docs/vi/VOICE-SETUP.md).
+
 ## Kiến trúc trong một câu
 
 Spring Boot chỉ **giới thiệu** hai trình duyệt với nhau qua WebSocket (*control plane*). Video và âm thanh đi **thẳng P2P** bằng UDP, mã hoá DTLS-SRTP (*media plane*), không qua server và không qua Cloudflare. Server chết thì video đang chạy vẫn tiếp tục.
@@ -98,6 +106,7 @@ Mở `http://localhost:47080/share`. Chạy jar **từ thư mục gốc** để 
 | [docs/DESIGN.md](docs/vi/DESIGN.md) | Requirements, back-of-envelope, sơ đồ, protocol, 8 quyết định + trade-off, failure modes |
 | [docs/ROADMAP.md](docs/vi/ROADMAP.md) | Lộ trình 7 giai đoạn: làm gì · review gì · học gì · tự phá gì |
 | [docs/measurements.md](docs/measurements.md) | Số đo thật: speed test, `getStats()` trước và sau mỗi lần tối ưu |
+| [docs/VOICE.md](docs/vi/VOICE.md) | Tính năng tiếp theo (đề xuất): voice channel kiểu Discord cho 2–5 người, chung app |
 | [docs/GLOSSARY.md](docs/vi/GLOSSARY.md) | Thuật ngữ: SDP, ICE, STUN/TURN, NAT, SFU, jitter, backoff… |
 | [docs/JOURNAL.md](docs/JOURNAL.md) | Nhật ký học |
 | [CLAUDE.md](CLAUDE.md) | Hướng dẫn cho AI mentor (project được làm cùng Claude theo kiểu mentor, không phải viết hộ) |

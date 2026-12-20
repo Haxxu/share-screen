@@ -1,45 +1,128 @@
-:root { color-scheme: dark; --bg: #111418; --fg: #e6e8eb; --muted: #8b939c; --accent: #5b8cff; --danger: #e5534b; --ok: #3fb950; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
-nav { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #2a2f36; }
-nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
-nav a.active { color: var(--fg); }
-main { max-width: 1200px; margin: 0 auto; padding: 16px; }
-section { margin: 16px 0; }
-h1 { margin: 8px 0; } h2 { font-size: 16px; margin: 8px 0; }
-.muted { color: var(--muted); } .error { color: var(--danger); } .ok { color: var(--ok); }
-.mono, textarea { font: 12px/1.4 ui-monospace, Consolas, monospace; }
-textarea { width: 100%; background: #0b0d10; color: var(--fg); border: 1px solid #2a2f36; border-radius: 6px; padding: 8px; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
-button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
-button:disabled { opacity: .4; cursor: default; }
-button.danger { background: var(--danger); }
-video { width: 100%; background: #000; border-radius: 6px; }
-video.preview { max-height: 40vh; object-fit: contain; }
-input.link { flex: 1; min-width: 0; background: #0b0d10; color: var(--fg); border: 1px solid #2a2f36; border-radius: 6px; padding: 8px; }
-.small { font-size: 13px; }
-@media (max-width: 600px) { main { padding: 0 0 16px; } app-view > :not(app-live-player), app-share { display: block; margin-left: 16px; margin-right: 16px; } }
-.segmented { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.segmented button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: #1c2128; border: 1px solid #2a2f36; font-weight: 600; text-align: left; }
-.segmented button small { font-weight: 400; font-size: 11px; color: var(--muted); }
-.segmented button.on { background: #1f3b73; border-color: var(--accent); }
-.viewer { border: 1px solid #2a2f36; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
-.viewer p { margin: 0 0 6px; }
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
-.stats div { background: #0b0d10; border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; }
-.stats span { font-size: 11px; color: var(--muted); }
-.stats b { font: 600 14px ui-monospace, Consolas, monospace; }
-.stats .warn { outline: 1px solid #d29922; } .stats .warn b { color: #e3b341; }
-.quality-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.login { max-width: 420px; }
-.warn-banner { background: #3b2e0a; border: 1px solid #d29922; color: #e3b341; border-radius: 6px; padding: 8px 12px; }
-.player-overlay { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(59, 46, 10, 0.92); border: 1px solid #d29922; color: #e3b341; font-weight: 600; white-space: nowrap; pointer-events: none; }
-.player-overlay.subtle { background: rgba(0, 0, 0, 0.6); border-color: rgba(255,255,255,.25); color: #ddd; font-weight: 400; font-size: 13px; }
-.warn-banner p { margin: 4px 0; }
-.viewer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.viewer-head p { margin: 0; }
-button.small-btn { padding: 4px 10px; font-size: 12px; }
-nav .spacer { flex: 1; }
-.lang-switch { display: inline-flex; border: 1px solid #2a2f36; border-radius: 6px; overflow: hidden; }
-.lang-switch button { background: transparent; color: var(--muted); border-radius: 0; padding: 4px 10px; font-size: 12px; }
-.lang-switch button.on { background: #1f3b73; color: var(--fg); }
+/*
+ * Tailwind v4 KHÔNG có Preflight: trang khách /share và /view vẫn dùng CSS toàn cục cũ (nay nằm trong @layer base).
+ * Lưu ý: CSS không thuộc layer luôn thắng CSS có layer, nên mọi rule cũ phải ở trong layer thì utility của Tailwind mới ghi đè được.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Điện thoại: <= 700 px (cùng ngưỡng cũ của layout Discord). Dùng như `phone:hidden`. */
+@custom-variant phone (@media (max-width: 700px));
+
+@theme {
+  --font-sans: "gg sans", "Noto Sans", system-ui, sans-serif;
+
+  /* Bề mặt: tối dần từ rail (950) tới ô nổi bật (400) */
+  --color-surface-950: #1e1f22;
+  --color-surface-900: #232428;
+  --color-surface-800: #2b2d31;
+  --color-surface-700: #313338;
+  --color-surface-600: #35373c;
+  --color-surface-500: #404249;
+  --color-surface-400: #4e5058;
+
+  --color-text: #dbdee1;
+  --color-strong: #f2f3f5;
+  --color-muted: #949ba4;
+  --color-soft: #b5bac1;
+
+  --color-brand: #5865f2;
+  --color-brand-hover: #4752c4;
+  --color-brand-light: #8e97fa;
+  --color-success: #23a559;
+  --color-success-hover: #1a8a48;
+  --color-danger: #f23f43;
+  --color-danger-hover: #d83a3d;
+  --color-danger-bg: #4a1d1f;
+  --color-danger-fg: #f38688;
+  --color-live: #ed4245;
+  --color-warn: #f0b232;
+  --color-warn-bg: #5c4410;
+
+  --radius-card: 8px;
+  --radius-sheet: 16px;
+
+  --shadow-pop: 0 8px 16px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.3);
+  --shadow-dialog: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-speaking: 0 0 0 3px #23a559, 0 0 14px 3px rgba(35, 165, 89, 0.55);
+  --shadow-glow-live: 0 0 0 1px rgba(237, 66, 69, 0.5), 0 4px 18px rgba(237, 66, 69, 0.12);
+
+  --animate-sheet-up: sheet-up 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-pop-in: pop-in 0.14s ease-out;
+  --animate-fade-in: fade-in 0.15s ease-out;
+  @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+}
+
+@layer base {
+  :root { color-scheme: dark; --bg: #111418; --fg: #e6e8eb; --muted: #8b939c; --accent: #5b8cff; --danger: #e5534b; --ok: #3fb950; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+  nav { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #2a2f36; }
+  nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
+  nav a.active { color: var(--fg); }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  section { margin: 16px 0; }
+  h1 { margin: 8px 0; } h2 { font-size: 16px; margin: 8px 0; }
+  .muted { color: var(--muted); } .error { color: var(--danger); } .ok { color: var(--ok); }
+  .mono, textarea { font: 12px/1.4 ui-monospace, Consolas, monospace; }
+  textarea { width: 100%; background: #0b0d10; color: var(--fg); border: 1px solid #2a2f36; border-radius: 6px; padding: 8px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.danger { background: var(--danger); }
+  video { width: 100%; background: #000; border-radius: 6px; }
+  video.preview { max-height: 40vh; object-fit: contain; }
+  input.link { flex: 1; min-width: 0; background: #0b0d10; color: var(--fg); border: 1px solid #2a2f36; border-radius: 6px; padding: 8px; }
+  .small { font-size: 13px; }
+  @media (max-width: 600px) { main { padding: 0 0 16px; } app-view > :not(app-live-player), app-share { display: block; margin-left: 16px; margin-right: 16px; } }
+  .segmented { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .segmented button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: #1c2128; border: 1px solid #2a2f36; font-weight: 600; text-align: left; }
+  .segmented button small { font-weight: 400; font-size: 11px; color: var(--muted); }
+  .segmented button.on { background: #1f3b73; border-color: var(--accent); }
+  .viewer { border: 1px solid #2a2f36; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+  .viewer p { margin: 0 0 6px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+  .stats div { background: #0b0d10; border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; }
+  .stats span { font-size: 11px; color: var(--muted); }
+  .stats b { font: 600 14px ui-monospace, Consolas, monospace; }
+  .stats .warn { outline: 1px solid #d29922; } .stats .warn b { color: #e3b341; }
+  .quality-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .login { max-width: 420px; }
+  .warn-banner { background: #3b2e0a; border: 1px solid #d29922; color: #e3b341; border-radius: 6px; padding: 8px 12px; }
+  .player-overlay { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(59, 46, 10, 0.92); border: 1px solid #d29922; color: #e3b341; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .player-overlay.subtle { background: rgba(0, 0, 0, 0.6); border-color: rgba(255,255,255,.25); color: #ddd; font-weight: 400; font-size: 13px; }
+  .warn-banner p { margin: 4px 0; }
+  .viewer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .viewer-head p { margin: 0; }
+  button.small-btn { padding: 4px 10px; font-size: 12px; }
+  nav .spacer { flex: 1; }
+  .lang-switch { display: inline-flex; border: 1px solid #2a2f36; border-radius: 6px; overflow: hidden; }
+  .lang-switch button { background: transparent; color: var(--muted); border-radius: 0; padding: 4px 10px; font-size: 12px; }
+  .lang-switch button.on { background: #1f3b73; color: var(--fg); }
+  main.bare { max-width: none; margin: 0; padding: 0; }
+}
+
+/* Thành phần dùng chung của giao diện voice (nút, ô nhập, nhãn). Thắng `button {}` cũ ở base, thua utility ghi đè tại chỗ. */
+@layer components {
+  .btn { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md bg-brand px-3.5 py-2 text-sm leading-5 font-semibold text-white transition-colors duration-150 select-none hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-light disabled:cursor-not-allowed disabled:opacity-40 phone:min-h-11; }
+  .btn-secondary { @apply bg-surface-500 text-strong hover:bg-surface-400; }
+  .btn-danger { @apply bg-danger hover:bg-danger-hover; }
+  .btn-success { @apply bg-success hover:bg-success-hover; }
+  .btn-warn { @apply bg-warn-bg text-warn hover:bg-warn-bg/80; }
+  .btn-ghost { @apply bg-transparent text-muted hover:bg-surface-600 hover:text-strong; }
+  .btn-sm { @apply px-2.5 py-1 text-xs; }
+  .icon-btn { @apply relative inline-grid size-8 shrink-0 cursor-pointer place-items-center rounded-md bg-transparent p-0 text-muted transition-colors duration-150 hover:bg-surface-600 hover:text-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-light disabled:cursor-not-allowed disabled:opacity-40 phone:size-11; }
+  .field { @apply w-full rounded-md border-0 bg-surface-950 px-3 py-2 text-sm font-normal text-text normal-case outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 phone:min-h-11 phone:text-base; }
+  .caps { @apply text-xs font-bold tracking-wide text-muted uppercase; }
+  .focus-ring { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-light; }
+  .badge-live { @apply inline-flex items-center rounded-sm bg-live px-1.5 py-px text-[10px] leading-4 font-extrabold tracking-wider text-white; }
+  input[type='range'].slider { @apply w-full cursor-pointer accent-brand phone:h-8; }
+}
+
+/* Giảm chuyển động: tắt animation vào/ra của sheet, popover, dialog (!important vì phải thắng utility `animate-*`). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up, .animate-pop-in, .animate-fade-in { animation: none !important; }
+}

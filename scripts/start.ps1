@@ -4,7 +4,7 @@
     2. Chạy Spring Boot (phục vụ cả UI lẫn signaling) chỉ trên 127.0.0.1:47080
     3. Mở Cloudflare Quick Tunnel → link https://….trycloudflare.com
        (chờ tới khi tên miền mới có trong DNS của Cloudflare rồi mới mở Chrome, tránh lỗi DNS_PROBE_FINISHED_NXDOMAIN)
-    4. Mở Chrome vào trang Share
+    4. Mở Chrome vào /app (app voice: chưa đăng nhập thì tự về /login). Trang Share cho khách vẫn ở /share
 
   Ctrl+C hoặc ĐÓNG cửa sổ → tắt hết. Dùng Windows Job Object: hệ điều hành tự giết mọi process
   con khi script này chết, kể cả khi bấm X hay bị kill (lúc đó khối finally KHÔNG kịp chạy).
@@ -241,6 +241,16 @@ if (-not $hasPassword) {
     Write-Warn 'Set signaling.share-password in signaling\secrets.properties (see secrets.properties.example).'
 }
 
+# Cảnh báo voice: cookie đăng nhập gắn với tên miền, Quick Tunnel đổi tên miền mỗi lần chạy → đăng nhập hỏng.
+# Có tài khoản voice mà chưa có signaling.public-url (named tunnel) thì nhắc ngay thay vì để người dùng tự dò lỗi.
+$hasVoiceUsers = (Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^\s*voice\.users\.' -Quiet)
+$hasPublicUrl = $PublicUrl -or
+    ((Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^\s*signaling\.public-url\s*=\s*\S' -Quiet))
+if ($hasVoiceUsers -and -not $hasPublicUrl) {
+    Write-Warn 'Voice accounts exist but signaling.public-url is not set: voice login needs a stable domain (named tunnel).'
+    Write-Warn 'Set signaling.public-url and add that domain to signaling.allowed-origins (see secrets.properties.example).'
+}
+
 # ------------------------------------------------------------------ build nếu cần
 function Get-NewestSourceTime {
     $paths = @('web\src', 'web\package.json', 'web\angular.json', 'signaling\src', 'signaling\pom.xml') |
@@ -278,7 +288,11 @@ $tunnel = $null
 try {
     Write-Step "Starting Spring Boot ($LocalUrl)"
     # -Djdk.net.unixdomain.tmpdir: tránh lỗi "Unable to establish loopback connection" trên một số máy Windows
-    $server = Start-Child $Java @("-Djdk.net.unixdomain.tmpdir=$env:TEMP", '-jar', "`"$Jar`"", "--server.port=$Port") 'server'
+    # JVM nhẹ cho server chỉ làm signaling (đo 2026-12-20, xem docs/measurements.md): SerialGC (1 luồng GC, đủ cho
+    # vài KB tin nhắn), heap tối đa 96 MB, chỉ JIT C1 (khởi động nhanh, ít bộ nhớ; không cần tối ưu đỉnh), stack
+    # thread 512 KB. Kết quả: RAM 191 → 154 MB, khởi động 2,3 → 1,5 s, thread 59 → 32.
+    $jvm = @('-XX:+UseSerialGC', '-Xmx96m', '-XX:TieredStopAtLevel=1', '-Xss512k')
+    $server = Start-Child $Java (@("-Djdk.net.unixdomain.tmpdir=$env:TEMP") + $jvm + @('-jar', "`"$Jar`"", "--server.port=$Port")) 'server'
 
     $ready = $false
     for ($i = 0; $i -lt 60 -and -not $server.HasExited; $i++) {
@@ -319,8 +333,9 @@ try {
 
     Write-Host ''
     Write-Host '  ============================================================' -ForegroundColor Green
-    Write-Host "   Share page:  $publicUrl/share" -ForegroundColor Green
-    Write-Host '   Click "Copy link" on the page and send it to your friends.' -ForegroundColor Green
+    Write-Host "   Voice (login):  $publicUrl/app" -ForegroundColor Green
+    Write-Host "   Screen share for guests:  $publicUrl/share" -ForegroundColor Green
+    Write-Host '   On the guest page click "Copy link" and send it to your friends.' -ForegroundColor Green
     Write-Host '   Chrome says "site can''t be reached" (DNS_PROBE_FINISHED_NXDOMAIN)?' -ForegroundColor Green
     Write-Host '     Open chrome://net-internals/#dns, click "Clear host cache", then reload.' -ForegroundColor Green
     Write-Host '     Still failing? Open the link in another browser, or turn off Chrome "Use secure DNS".' -ForegroundColor Green
@@ -329,7 +344,7 @@ try {
     Write-Host "   Log: $Logs"
     Write-Host ''
 
-    if (-not $NoBrowser -and $tunnelState -ne 'missing') { Start-Process "$publicUrl/share" }
+    if (-not $NoBrowser -and $tunnelState -ne 'missing') { Start-Process "$publicUrl/app" }
 
     # Canh chừng: một trong hai chết thì tắt luôn cái còn lại (không để tunnel mở khi server đã chết)
     while ($true) {

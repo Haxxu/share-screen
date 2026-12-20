@@ -71,3 +71,56 @@ export async function readSenderStats(
     },
   };
 }
+
+/** Số liệu video phía NHẬN (người xem Go Live): overlay trên player. */
+export interface ReceiverStats {
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  bitrateKbps: number | null;
+  codec: string;
+  lossPct: number | null;
+  jitterMs: number | null;
+  rttMs: number | null;
+}
+
+export interface ReceiverSample {
+  bytesReceived: number;
+  timestamp: number;
+}
+
+/** inbound-rtp là bản "đối xứng" của outbound-rtp: bitrate vẫn phải lấy hiệu của bytesReceived cộng dồn. */
+export async function readReceiverStats(
+  pc: RTCPeerConnection,
+  prev: ReceiverSample | undefined,
+): Promise<{ stats: ReceiverStats; sample: ReceiverSample } | null> {
+  const report = await pc.getStats();
+  let inb: Record<string, any> | undefined;
+  let rtt: number | null = null;
+  report.forEach((s) => {
+    if (s.type === 'inbound-rtp' && s.kind === 'video') inb = s;
+    if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && s.currentRoundTripTime != null) rtt = Math.round(s.currentRoundTripTime * 1000);
+  });
+  if (!inb) return null;
+  const codec = inb['codecId'] ? report.get(inb['codecId']) : undefined;
+  const sample: ReceiverSample = { bytesReceived: inb['bytesReceived'] ?? 0, timestamp: inb['timestamp'] };
+  let bitrateKbps: number | null = null;
+  if (prev && sample.timestamp > prev.timestamp) {
+    bitrateKbps = Math.round(((sample.bytesReceived - prev.bytesReceived) * 8) / (sample.timestamp - prev.timestamp));
+  }
+  const lost = inb['packetsLost'] ?? 0;
+  const got = inb['packetsReceived'] ?? 0;
+  return {
+    sample,
+    stats: {
+      width: inb['frameWidth'] ?? null,
+      height: inb['frameHeight'] ?? null,
+      fps: inb['framesPerSecond'] ?? null,
+      bitrateKbps,
+      codec: codec?.mimeType?.replace('video/', '') ?? '?',
+      lossPct: lost + got > 0 ? Math.round((lost / (lost + got)) * 1000) / 10 : null,
+      jitterMs: inb['jitter'] != null ? Math.round(inb['jitter'] * 1000) : null,
+      rttMs: rtt,
+    },
+  };
+}

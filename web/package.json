@@ -24,7 +24,10 @@
     "@angular/build": "^22.1.6",
     "@angular/cli": "^22.1.6",
     "@angular/compiler-cli": "^22.1.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "postcss": "^8.5.35",
     "prettier": "^3.8.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "~6.0.2"
   }
 }
