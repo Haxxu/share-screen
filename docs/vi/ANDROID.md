@@ -19,14 +19,14 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 | AD5 | Trang báo vào/rời cuộc gọi qua `addWebMessageListener`, chỉ cho origin của server | Service chỉ chạy khi đang gọi (đỡ pin); origin khác không chạm được code native |
 | AD6 | Địa chỉ server nhập ở lần mở đầu, lưu trên điện thoại | Repo và APK công khai; không ghi cứng domain |
 | AD7 | Link ra ngoài origin của server mở bằng trình duyệt thường; mic chỉ cấp cho origin đó | Trang khác không bao giờ chạy trong app |
-| AD8 | Mặc định phát loa ngoài khi đang gọi, trừ khi có tai nghe; có nút đổi trên thông báo | Xử lý vấn đề 2 |
+| AD8 | Mặc định phát loa ngoài khi đang gọi, có tai nghe thì dùng tai nghe; có nút đổi loa ngoài/loa thoại trên thông báo | Xử lý vấn đề 2. Nút này chưa kiểm chứng: máy ảo không có loa thoại |
 | AD9 | Picture-in-Picture native, chỉ khi video đang fullscreen | WebView không có PiP cho video; thu nhỏ cả trang thì không đọc được |
 
 ## Khi hỏng
 | Hỏng | Kết quả |
 |---|---|
 | Hãng máy diệt app chạy nền (Xiaomi, Oppo, Samsung...) | Rớt cuộc gọi; cần bỏ app khỏi tối ưu pin |
-| Renderer của WebView crash | App tạo lại WebView và tải lại; trang mời vào lại kênh |
+| Renderer của WebView crash | App tạo lại WebView và tải lại; người dùng bấm vào kênh lại |
 | Vuốt tắt app khỏi Recents | Service dừng, nhả mic |
 | Từ chối quyền mic | Chỉ nghe, giống trên web |
 | Server cũ chưa gửi tin vào/rời cuộc gọi | Service bật khi xin mic và tắt khi đóng app |
@@ -35,3 +35,8 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 - **A0 (spike)**: AD1–AD9 ở mức tối thiểu. Đạt = trên máy thật, vào voice, dùng Facebook 5 phút mà đầu bên kia vẫn nghe bạn bè nói.
 - **A1**: nút tắt mic trên thông báo, ngừng giải mã video khi app bị ẩn.
 - Nếu A0 hỏng trên máy thật: viết client WebRTC native (lớn hơn nhiều), quyết định riêng.
+
+## Kết quả A0 tới giờ (mới chỉ máy ảo)
+Android 16, 5,2 phút mở app khác: mic không bị cắt, số gói đầu bên kia nhận tăng 387 → 16252. Không có service: mic bị cắt trong 20 s và rớt kết nối. Mic máy ảo chỉ phát im lặng, nên kết quả này cho thấy mic vẫn mở và gói vẫn đi, chưa chứng minh nghe được tiếng nói. **A0 chỉ đạt sau khi thử trên máy thật.**
+
+Sao lưu `android/release.jks` và `android/keystore.properties` (đã gitignore): bản cập nhật ký bằng khoá khác sẽ không cài đè được.

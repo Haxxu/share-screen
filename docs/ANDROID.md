@@ -19,14 +19,14 @@ A Kotlin app with one `WebView` that opens `https://<your-domain>/app`. UI, logi
 | AD5 | The page reports call on/off through `addWebMessageListener`, limited to the server's origin | The service runs only during a call (battery); other origins cannot reach native code |
 | AD6 | Server address is typed on first launch and stored on the phone | The repo and APK are public; the domain is not baked in |
 | AD7 | Navigation outside the server's origin opens in the normal browser; mic is granted to that origin only | Other pages never run inside the app |
-| AD8 | Loudspeaker by default during a call, unless a headset is connected; a notification button toggles it | Addresses problem 2 |
+| AD8 | Loudspeaker by default during a call, headset when one is connected; a notification button toggles speaker/earpiece | Addresses problem 2. The button is unverified: the emulator has no earpiece |
 | AD9 | Native Picture-in-Picture only while a video is fullscreen | WebView has no video PiP; shrinking the whole page would be unreadable |
 
 ## Failure modes
 | Failure | Result |
 |---|---|
 | Phone maker kills background apps (Xiaomi, Oppo, Samsung...) | Call drops; exempt the app from battery optimisation |
-| WebView renderer crashes | The app recreates the WebView and reloads; the page offers to rejoin |
+| WebView renderer crashes | The app recreates the WebView and reloads; the user taps the channel again |
 | App swiped away from Recents | Service stops, mic is released |
 | Mic permission refused | Listen-only, as on the web |
 | Server predates the call on/off message | Service starts with the mic request and stops when the app closes |
@@ -35,3 +35,8 @@ A Kotlin app with one `WebView` that opens `https://<your-domain>/app`. UI, logi
 - **A0 (spike)**: AD1–AD9 at minimum size. Pass = on the real phone, join voice, use Facebook for 5 minutes, and the other side still hears the friend.
 - **A1**: mute button in the notification, stop decoding video while hidden.
 - If A0 fails on the real phone: native WebRTC client (much larger), decided separately.
+
+## A0 results so far (emulator only)
+Android 16, 5.2 minutes with another app open: mic not silenced, the other side's received packets went 387 → 16252. Without the service: silenced within 20 s and the connection dropped. The emulator mic delivers silence, so this shows the mic stays open and packets flow, not that speech is audible. **A0 passes only after the test on the real phone.**
+
+Keep a backup of `android/release.jks` and `android/keystore.properties` (gitignored): an update signed with another key cannot be installed over the app.

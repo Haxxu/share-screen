@@ -15,6 +15,13 @@ import { UserPanel } from './user-panel';
 import { VoiceConnectedPanel } from './voice-connected-panel';
 import { VoiceStage } from './voice-stage';
 
+/** Cầu nối do app Android gắn vào trang (docs/ANDROID.md AD5). Trình duyệt thường không có. */
+declare global {
+  interface Window {
+    AndroidCall?: { postMessage(message: string): void };
+  }
+}
+
 /**
  * Khung Discord: lưới 3 cột (rail | sidebar | stage); điện thoại (≤ 700 px) chỉ hiện 1 trong 2 màn hình (channels | stage). SignalingService và VoiceService provide ở cấp component:
  * rời /app thì đóng WebSocket, tắt mic, đóng mọi peer.
@@ -77,6 +84,21 @@ export class Shell {
       untracked(() => this.view.set(inCall ? 'stage' : 'channels'));
     });
     this.setupWakeLock();
+    this.reportCallToApp();
+  }
+
+  /**
+   * App Android chỉ chạy foreground service (giữ mic ở nền) khi đang gọi, nên trang báo vào/rời kênh.
+   * Lần chạy đầu gửi active=false lúc trang vừa mở (chưa thể đang gọi): app nhờ đó biết server này có gửi tin.
+   * computed boolean: đổi kênh giữa chừng không gửi lại.
+   */
+  private reportCallToApp(): void {
+    const app = window.AndroidCall;
+    if (!app) return;
+    const send = (active: boolean) => app.postMessage(JSON.stringify({ type: 'call', active }));
+    const inCall = computed(() => !!this.voice.channelId());
+    effect(() => send(inCall()));
+    inject(DestroyRef).onDestroy(() => send(false));
   }
 
 
