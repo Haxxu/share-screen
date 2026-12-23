@@ -657,7 +657,10 @@ class VoiceChannelIntegrationTest {
             bob.awaitType("voice-joined");
             carol.join("t13");
             carol.awaitType("voice-joined");
+            bob.send("{\"type\":\"voice-servers\"}"); // đăng ký nhận push để biết khi nào alice live
             alice.send("{\"type\":\"voice-stream-start\"}");
+            bob.await(m -> type(m).equals("voice-servers") && liveEntry(m, "t13", "alice") != null
+                    && liveEntry(m, "t13", "alice").get("live").asBoolean()); // đã live rồi mới watch
             bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
             alice.awaitType("voice-stream-watcher-joined");
 
