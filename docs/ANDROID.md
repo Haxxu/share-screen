@@ -36,8 +36,10 @@ A Kotlin app with one `WebView` that opens `https://<your-domain>/app`. UI, logi
 - **A1**: mute button in the notification, stop decoding video while hidden.
 - If A0 fails on the real phone: native WebRTC client (much larger), decided separately.
 
-## A0 results so far (emulator only)
-Android 16, 5.2 minutes with another app open: mic not silenced, the other side's received packets went 387 → 16252. Without the service: silenced within 20 s and the connection dropped. The emulator mic delivers silence, so this shows the mic stays open and packets flow, not that speech is audible. **A0 passes only after the test on the real phone.**
+## A0 results
+Android 16, 5.2 minutes with another app open: mic not silenced, the other side's received packets went 387 → 16252. Without the service: silenced within 20 s and the connection dropped. The emulator mic delivers silence, so this shows the mic stays open and packets flow, not that speech is audible. 
+
+Real phone (Android 16, 2026-12-23): the user reports that the app works well with their friend. Not reported separately: how long it stayed in the background, popup loudness, the speaker/earpiece button, headsets.
 
 Keep a backup of `android/release.jks` and `android/keystore.properties` (gitignored): an update signed with another key cannot be installed over the app.
 

@@ -36,8 +36,10 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 - **A1**: nút tắt mic trên thông báo, ngừng giải mã video khi app bị ẩn.
 - Nếu A0 hỏng trên máy thật: viết client WebRTC native (lớn hơn nhiều), quyết định riêng.
 
-## Kết quả A0 tới giờ (mới chỉ máy ảo)
-Android 16, 5,2 phút mở app khác: mic không bị cắt, số gói đầu bên kia nhận tăng 387 → 16252. Không có service: mic bị cắt trong 20 s và rớt kết nối. Mic máy ảo chỉ phát im lặng, nên kết quả này cho thấy mic vẫn mở và gói vẫn đi, chưa chứng minh nghe được tiếng nói. **A0 chỉ đạt sau khi thử trên máy thật.**
+## Kết quả A0
+Android 16, 5,2 phút mở app khác: mic không bị cắt, số gói đầu bên kia nhận tăng 387 → 16252. Không có service: mic bị cắt trong 20 s và rớt kết nối. Mic máy ảo chỉ phát im lặng, nên kết quả này cho thấy mic vẫn mở và gói vẫn đi, chưa chứng minh nghe được tiếng nói. 
+
+Máy thật (Android 16, 23/12/2026): người dùng báo app chạy tốt khi thử với bạn bè. Chưa có thông tin riêng về: thời gian chạy nền, độ to khi mở popup, nút loa ngoài/loa thoại, tai nghe.
 
 Sao lưu `android/release.jks` và `android/keystore.properties` (đã gitignore): bản cập nhật ký bằng khoá khác sẽ không cài đè được.
 
