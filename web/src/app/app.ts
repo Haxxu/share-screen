@@ -25,14 +25,14 @@ export class App {
     { initialValue: this.router.url },
   );
 
-  /** Trang toàn màn hình kiểu Discord (/app, /login): không hiện thanh nav của Share/View. */
-  protected readonly fullscreen = computed(() => /^\/(app|login)(\/|\?|$)/.test(this.url()));
+  /** Trang toàn màn hình kiểu Discord (/app, /login, /download): không hiện thanh nav của Share/View. */
+  protected readonly fullscreen = computed(() => /^\/(app|login|download)(\/|\?|$)/.test(this.url()));
 
   constructor() {
     // Tiêu đề tab theo trang + ngôn ngữ: đổi ngôn ngữ hay chuyển trang đều cập nhật.
     effect(() => {
       const url = this.url();
-      const key = url.startsWith('/view') ? 'view.title' : this.fullscreen() ? 'voice.title' : 'share.title';
+      const key = url.startsWith('/view') ? 'view.title' : url.startsWith('/download') ? 'download.title' : this.fullscreen() ? 'voice.title' : 'share.title';
       document.title = `${this.i.t(key)} · Screen Share`;
     });
   }

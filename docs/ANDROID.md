@@ -40,3 +40,15 @@ A Kotlin app with one `WebView` that opens `https://<your-domain>/app`. UI, logi
 Android 16, 5.2 minutes with another app open: mic not silenced, the other side's received packets went 387 → 16252. Without the service: silenced within 20 s and the connection dropped. The emulator mic delivers silence, so this shows the mic stays open and packets flow, not that speech is audible. **A0 passes only after the test on the real phone.**
 
 Keep a backup of `android/release.jks` and `android/keystore.properties` (gitignored): an update signed with another key cannot be installed over the app.
+
+## Getting the APK: `/download`
+Only logged-in users can download it (account menu, or the link on the login page).
+
+| Decision | Why |
+|---|---|
+| The server reads the APK from a file outside the jar (`signaling.android-apk`, default `android/dist/screen-share-android.apk`) | A new APK is offered without rebuilding the server |
+| `GET /api/android-app` and `GET /download/screen-share-android.apk` check the same session as `/api/me`, before looking at the file | Anonymous callers get 401 and cannot tell whether an APK exists. Hiding buttons is not protection |
+| `Cache-Control: private, no-store`, no ETag | Cloudflare caches `.apk` by default; a logged-in download must never be served from the edge to a stranger |
+| The page re-checks the session before starting the download | An expired session leads to login instead of saving a 401 body as an `.apk` |
+
+Trade-off: without an ETag a browser cannot resume an interrupted download, so it starts over.

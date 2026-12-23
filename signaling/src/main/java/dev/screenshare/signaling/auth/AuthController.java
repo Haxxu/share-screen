@@ -6,7 +6,6 @@ import dev.screenshare.signaling.profile.ProfileStore;
 import dev.screenshare.signaling.voice.VoiceHandler;
 import dev.screenshare.signaling.ws.SignalingHandler;
 import java.util.LinkedHashMap;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.Map;
@@ -83,7 +82,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public ResponseEntity<?> me(HttpServletRequest request) {
-        Optional<String> user = currentUser(request);
+        Optional<String> user = tokens.currentUser(request);
         if (user.isEmpty()) return json(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("username", user.get());
@@ -99,7 +98,7 @@ public class AuthController {
     @PutMapping("/me/display-name")
     public ResponseEntity<?> setDisplayName(@RequestBody DisplayNameRequest body, HttpServletRequest request) {
         if (!originAllowed(request)) return forbidden();
-        Optional<String> user = currentUser(request);
+        Optional<String> user = tokens.currentUser(request);
         if (user.isEmpty()) return json(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         // null hoặc chuỗi trống (kể cả chỉ có dấu cách) = XOÁ tên, quay về username. Ô nhập trống trên UI gửi "".
         String name = "";
@@ -124,15 +123,6 @@ public class AuthController {
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString())
                 .build();
-    }
-
-    private Optional<String> currentUser(HttpServletRequest request) {
-        Cookie[] cookies = request.getCookies();
-        if (cookies == null) return Optional.empty();
-        for (Cookie c : cookies) {
-            if (SESSION_COOKIE.equals(c.getName())) return tokens.verify(c.getValue());
-        }
-        return Optional.empty();
     }
 
     /**

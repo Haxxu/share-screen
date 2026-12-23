@@ -6,10 +6,12 @@ const login = () => import('./auth/login').then((m) => m.Login);
 const shell = () => import('./voice/shell/shell').then((m) => m.Shell);
 const share = () => import('./share/share').then((m) => m.Share);
 const view = () => import('./view/view').then((m) => m.View);
+const download = () => import('./download/download').then((m) => m.Download);
 const spike = () => import('./spike/voice-spike').then((m) => m.VoiceSpike);
 
 export const routes: Routes = [
   { path: 'login', loadComponent: login },
+  { path: 'download', loadComponent: download, canActivate: [authGuard] },
   { path: 'app', loadComponent: shell, canActivate: [authGuard] },
   { path: 'app/:serverId', loadComponent: shell, canActivate: [authGuard] },
   { path: 'share', loadComponent: share },

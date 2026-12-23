@@ -40,3 +40,15 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 Android 16, 5,2 phút mở app khác: mic không bị cắt, số gói đầu bên kia nhận tăng 387 → 16252. Không có service: mic bị cắt trong 20 s và rớt kết nối. Mic máy ảo chỉ phát im lặng, nên kết quả này cho thấy mic vẫn mở và gói vẫn đi, chưa chứng minh nghe được tiếng nói. **A0 chỉ đạt sau khi thử trên máy thật.**
 
 Sao lưu `android/release.jks` và `android/keystore.properties` (đã gitignore): bản cập nhật ký bằng khoá khác sẽ không cài đè được.
+
+## Tải APK: `/download`
+Chỉ người đã đăng nhập mới tải được (menu tài khoản, hoặc link ở trang đăng nhập).
+
+| Quyết định | Vì sao |
+|---|---|
+| Server đọc APK từ một file ngoài jar (`signaling.android-apk`, mặc định `android/dist/screen-share-android.apk`) | Có APK mới thì phát được ngay, không build lại server |
+| `GET /api/android-app` và `GET /download/screen-share-android.apk` kiểm tra cùng phiên đăng nhập như `/api/me`, trước khi đụng tới file | Người lạ nhận 401 và không biết được có APK hay không. Ẩn nút không phải là bảo vệ |
+| `Cache-Control: private, no-store`, không có ETag | Cloudflare mặc định cache `.apk`; bản do người đã đăng nhập tải không bao giờ được trả từ edge cho người lạ |
+| Trang kiểm tra lại phiên trước khi bắt đầu tải | Hết phiên thì về trang đăng nhập, không lưu nội dung lỗi 401 thành `.apk` |
+
+Đánh đổi: không có ETag thì trình duyệt không tải tiếp được khi rớt mạng, phải tải lại từ đầu.

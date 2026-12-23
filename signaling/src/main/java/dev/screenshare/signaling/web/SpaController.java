@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 public class SpaController {
 
     // Liệt kê rõ từng route (không dùng /** bắt hết): đường dẫn lạ vẫn ra 404 thật, /api/* và /ws không bị nuốt.
-    @GetMapping({"/share", "/view", "/view/{code}", "/login", "/app", "/app/{serverId}", "/spike/voice"})
+    @GetMapping({"/share", "/view", "/view/{code}", "/login", "/app", "/app/{serverId}", "/download", "/spike/voice"})
     public String index() {
         return "forward:/index.html";
     }
