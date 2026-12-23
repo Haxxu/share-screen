@@ -1,6 +1,8 @@
 package dev.screenshare.signaling.auth;
 
 import dev.screenshare.signaling.VoiceProperties;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -78,6 +80,16 @@ public class SessionTokens {
         } catch (IllegalArgumentException e) { // base64 hỏng hoặc số hỏng
             return Optional.empty();
         }
+    }
+
+    /** Người đang đăng nhập theo cookie phiên của request. Mọi endpoint HTTP cần đăng nhập đều hỏi qua đây. */
+    public Optional<String> currentUser(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) return Optional.empty();
+        for (Cookie c : cookies) {
+            if (AuthController.SESSION_COOKIE.equals(c.getName())) return verify(c.getValue());
+        }
+        return Optional.empty();
     }
 
     private byte[] hmac(String payload) {

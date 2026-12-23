@@ -35,3 +35,15 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 - **A0 (spike)**: AD1–AD9 ở mức tối thiểu. Đạt = trên máy thật, vào voice, dùng Facebook 5 phút mà đầu bên kia vẫn nghe bạn bè nói.
 - **A1**: nút tắt mic trên thông báo, ngừng giải mã video khi app bị ẩn.
 - Nếu A0 hỏng trên máy thật: viết client WebRTC native (lớn hơn nhiều), quyết định riêng.
+
+## Tải APK: `/download`
+Chỉ người đã đăng nhập mới tải được (menu tài khoản, hoặc link ở trang đăng nhập).
+
+| Quyết định | Vì sao |
+|---|---|
+| Server đọc APK từ một file ngoài jar (`signaling.android-apk`, mặc định `android/dist/screen-share-android.apk`) | Có APK mới thì phát được ngay, không build lại server |
+| `GET /api/android-app` và `GET /download/screen-share-android.apk` kiểm tra cùng phiên đăng nhập như `/api/me`, trước khi đụng tới file | Người lạ nhận 401 và không biết được có APK hay không. Ẩn nút không phải là bảo vệ |
+| `Cache-Control: private, no-store`, không có ETag | Cloudflare mặc định cache `.apk`; bản do người đã đăng nhập tải không bao giờ được trả từ edge cho người lạ |
+| Trang kiểm tra lại phiên trước khi bắt đầu tải | Hết phiên thì về trang đăng nhập, không lưu nội dung lỗi 401 thành `.apk` |
+
+Đánh đổi: không có ETag thì trình duyệt không tải tiếp được khi rớt mạng, phải tải lại từ đầu.

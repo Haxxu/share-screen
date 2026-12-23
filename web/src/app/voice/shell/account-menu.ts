@@ -1,5 +1,6 @@
 import { AfterViewInit, Component, ElementRef, HostListener, inject, input, output, signal, viewChild } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
+import { IN_ANDROID_APP } from '../../download/in-app';
 import { I18n } from '../../i18n/i18n.service';
 import { Icon } from '../icon/icon';
 import { LogoutService } from '../logout.service';
@@ -32,6 +33,10 @@ import { VoiceService } from '../voice.service';
         </div>
       } @else {
         <button #firstItem type="button" role="menuitem" class="btn btn-ghost focus-ring w-full justify-start gap-2 text-left phone:min-h-11" (click)="edit.emit()"><app-icon name="settings" [size]="18" /> {{ i.t('account.edit') }}</button>
+        @if (!inApp) {
+          <!-- Mở tab mới: đang trong cuộc gọi mà chuyển trang cùng tab thì mất giao diện kênh. -->
+          <a role="menuitem" class="btn btn-ghost focus-ring w-full justify-start gap-2 text-left no-underline phone:min-h-11" href="/download" target="_blank" rel="noopener" (click)="closed.emit()"><app-icon name="download" [size]="18" /> {{ i.t('download.link') }}</a>
+        }
         <button type="button" role="menuitem" class="btn btn-ghost focus-ring w-full justify-start gap-2 text-left text-danger-fg! phone:min-h-11" (click)="onLogout()"><app-icon name="log-out" [size]="18" /> {{ i.t('settings.logout') }}</button>
       }
     </div>
@@ -39,6 +44,7 @@ import { VoiceService } from '../voice.service';
 })
 export class AccountMenu implements AfterViewInit {
   protected readonly i = inject(I18n);
+  protected readonly inApp = IN_ANDROID_APP;
   protected readonly voice = inject(VoiceService);
   private readonly auth = inject(AuthService);
   private readonly session = inject(LogoutService);

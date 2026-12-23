@@ -35,3 +35,15 @@ A Kotlin app with one `WebView` that opens `https://<your-domain>/app`. UI, logi
 - **A0 (spike)**: AD1–AD9 at minimum size. Pass = on the real phone, join voice, use Facebook for 5 minutes, and the other side still hears the friend.
 - **A1**: mute button in the notification, stop decoding video while hidden.
 - If A0 fails on the real phone: native WebRTC client (much larger), decided separately.
+
+## Getting the APK: `/download`
+Only logged-in users can download it (account menu, or the link on the login page).
+
+| Decision | Why |
+|---|---|
+| The server reads the APK from a file outside the jar (`signaling.android-apk`, default `android/dist/screen-share-android.apk`) | A new APK is offered without rebuilding the server |
+| `GET /api/android-app` and `GET /download/screen-share-android.apk` check the same session as `/api/me`, before looking at the file | Anonymous callers get 401 and cannot tell whether an APK exists. Hiding buttons is not protection |
+| `Cache-Control: private, no-store`, no ETag | Cloudflare caches `.apk` by default; a logged-in download must never be served from the edge to a stranger |
+| The page re-checks the session before starting the download | An expired session leads to login instead of saving a 401 body as an `.apk` |
+
+Trade-off: without an ETag a browser cannot resume an interrupted download, so it starts over.
