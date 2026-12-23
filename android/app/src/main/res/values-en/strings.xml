@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_title">Server address</string>
+    <string name="setup_hint">e.g. example.com</string>
+    <string name="setup_invalid">Invalid address (https required)</string>
+    <string name="setup_save">Connect</string>
+    <string name="error_title">Cannot load the page</string>
+    <string name="error_detail">%1$s\n%2$s</string>
+    <string name="retry">Retry</string>
+    <string name="change_address">Change address</string>
+    <string name="channel_call">Ongoing call</string>
+    <string name="call_title">In a voice channel</string>
+    <string name="call_text">Tap to return</string>
+    <string name="action_speaker">Speaker</string>
+    <string name="action_earpiece">Earpiece</string>
+    <string name="action_exit">Exit</string>
+</resources>
