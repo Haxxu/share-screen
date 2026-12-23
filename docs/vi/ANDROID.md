@@ -1,0 +1,37 @@
+# App Android: design
+
+Một vỏ native mỏng bọc quanh web app hiện có, để bạn bè xem và nói chuyện bằng điện thoại.
+Bản tiếng Anh (bản chính): [../ANDROID.md](../ANDROID.md).
+
+## Vấn đề
+1. Android cắt mic của tab trình duyệt khi người dùng chuyển sang app khác. Bạn bè vẫn nghe mình, nhưng mình không còn nghe họ. PWA không giải quyết được.
+2. Khi trang đang giữ mic, âm thanh có thể bị chuyển sang loa thoại nên xem popup bị nhỏ tiếng (nguyên nhân khả dĩ, chưa đo trên máy của bạn bè).
+
+## Cách làm
+Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI, đăng nhập, signaling và WebRTC đều là của web app. Server không đổi: Origin và cookie vẫn là của domain thật.
+
+| # | Quyết định | Vì sao |
+|---|---|---|
+| AD1 | Mở trang đang chạy thay vì đóng gói bản build web | Sửa web thì điện thoại có ngay, khỏi cài lại APK; không phải đổi CORS hay cookie |
+| AD2 | Kotlin thuần, không Capacitor | Chỉ cần vài lệnh native, không cần cả hệ thống plugin |
+| AD3 | Foreground service loại `microphone` và `mediaPlayback` | Cho phép app tiếp tục thu âm khi rời màn hình |
+| AD4 | Khởi động service lúc app đang hiện, khi trang xin mic | Android 14+ từ chối khởi động service microphone từ nền |
+| AD5 | Trang báo vào/rời cuộc gọi qua `addWebMessageListener`, chỉ cho origin của server | Service chỉ chạy khi đang gọi (đỡ pin); origin khác không chạm được code native |
+| AD6 | Địa chỉ server nhập ở lần mở đầu, lưu trên điện thoại | Repo và APK công khai; không ghi cứng domain |
+| AD7 | Link ra ngoài origin của server mở bằng trình duyệt thường; mic chỉ cấp cho origin đó | Trang khác không bao giờ chạy trong app |
+| AD8 | Mặc định phát loa ngoài khi đang gọi, trừ khi có tai nghe; có nút đổi trên thông báo | Xử lý vấn đề 2 |
+| AD9 | Picture-in-Picture native, chỉ khi video đang fullscreen | WebView không có PiP cho video; thu nhỏ cả trang thì không đọc được |
+
+## Khi hỏng
+| Hỏng | Kết quả |
+|---|---|
+| Hãng máy diệt app chạy nền (Xiaomi, Oppo, Samsung...) | Rớt cuộc gọi; cần bỏ app khỏi tối ưu pin |
+| Renderer của WebView crash | App tạo lại WebView và tải lại; trang mời vào lại kênh |
+| Vuốt tắt app khỏi Recents | Service dừng, nhả mic |
+| Từ chối quyền mic | Chỉ nghe, giống trên web |
+| Server cũ chưa gửi tin vào/rời cuộc gọi | Service bật khi xin mic và tắt khi đóng app |
+
+## Giai đoạn
+- **A0 (spike)**: AD1–AD9 ở mức tối thiểu. Đạt = trên máy thật, vào voice, dùng Facebook 5 phút mà đầu bên kia vẫn nghe bạn bè nói.
+- **A1**: nút tắt mic trên thông báo, ngừng giải mã video khi app bị ẩn.
+- Nếu A0 hỏng trên máy thật: viết client WebRTC native (lớn hơn nhiều), quyết định riêng.
