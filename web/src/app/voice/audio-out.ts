@@ -1,9 +1,11 @@
+import { VolumeChain, createLimiter } from './volume-chain';
+
 interface Entry {
   stream: MediaStream;
   /** Chrome chỉ đưa stream WebRTC từ xa vào Web Audio khi có một phần tử media đang "tiêu thụ" nó (xem live-player). */
   el: HTMLAudioElement;
   source: MediaStreamAudioSourceNode | null;
-  gain: GainNode | null;
+  chain: VolumeChain | null;
   volume: number;
 }
 
@@ -11,7 +13,7 @@ type SinkCtx = AudioContext & { setSinkId?: (id: string | { type: 'none' }) => P
 type SinkEl = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
 
 /**
- * Đường ra âm thanh của voice: MediaStreamSource → GainNode từng người (0–4.0) → master → limiter → loa.
+ * Đường ra âm thanh của voice: MediaStreamSource → VolumeChain từng người (0–4.0, xem volume-chain.ts) → master → limiter → loa.
  *
  * Deafen = master gain 0. Loa chọn qua AudioContext.setSinkId; trình duyệt chưa có thì lùi về
  * HTMLMediaElement.setSinkId (bỏ Web Audio: âm lượng tối đa 100 %).
@@ -30,12 +32,7 @@ export class AudioOut {
     // Âm lượng > 100 %: giọng đã được AGC chuẩn hoá ở máy người nói nên chỉ cần chặn đỉnh để khỏi rè
     // (clipping). Dùng limiter 20:1 ngưỡng -1 dB, phản ứng 1 ms như live-player, nhưng BỎ compressor
     // 8:1 của video: nó nhuộm màu giọng nói ngay cả ở 100 % và tạo bước nhảy âm lượng khi vừa qua 100 %.
-    const limiter = this.ctx.createDynamicsCompressor();
-    limiter.threshold.value = -1;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.05;
+    const limiter = createLimiter(this.ctx);
     this.master.connect(limiter);
     limiter.connect(this.ctx.destination);
     void this.ctx.resume();
@@ -59,16 +56,16 @@ export class AudioOut {
     el.srcObject = stream;
     el.muted = true; // âm thanh thật đi qua Web Audio, phần tử này chỉ để Chrome chịu cấp stream
     void el.play().catch(() => undefined);
-    const entry: Entry = { stream, el, source: null, gain: null, volume };
+    const entry: Entry = { stream, el, source: null, chain: null, volume };
     this.entries.set(user, entry);
     this.wire(entry);
   }
 
   private wire(e: Entry): void {
     e.source?.disconnect();
-    e.gain?.disconnect();
+    e.chain?.disconnect();
     e.source = null;
-    e.gain = null;
+    e.chain = null;
     if (this.elementMode) {
       e.el.muted = this.deafened;
       e.el.volume = Math.min(1, e.volume);
@@ -77,17 +74,14 @@ export class AudioOut {
     }
     e.el.muted = true;
     e.source = this.ctx.createMediaStreamSource(e.stream);
-    e.gain = this.ctx.createGain();
-    e.gain.gain.value = e.volume;
-    e.source.connect(e.gain);
-    e.gain.connect(this.master);
+    e.chain = new VolumeChain(this.ctx, e.source, this.master, e.volume);
   }
 
   setVolume(user: string, v: number): void {
     const e = this.entries.get(user);
     if (!e) return;
     e.volume = v;
-    if (e.gain) e.gain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+    if (e.chain) e.chain.set(v);
     else e.el.volume = Math.min(1, v);
   }
 
@@ -141,7 +135,7 @@ export class AudioOut {
     const e = this.entries.get(user);
     if (!e) return;
     e.source?.disconnect();
-    e.gain?.disconnect();
+    e.chain?.disconnect();
     e.el.srcObject = null;
     this.entries.delete(user);
   }
