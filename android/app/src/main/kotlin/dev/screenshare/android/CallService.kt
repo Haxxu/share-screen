@@ -42,7 +42,7 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startCall()
-            ACTION_TOGGLE_SPEAKER -> if (foreground) audio?.toggle() else stopSelf()
+            ACTION_TOGGLE_ROUTE -> if (foreground) audio?.toggle() else stopSelf()
             ACTION_STOP_SHARING -> if (foreground) onStopSharing?.invoke("user") else stopSelf()
             ACTION_EXIT -> {
                 onExit?.invoke()
@@ -68,7 +68,10 @@ class CallService : Service() {
         foreground = true
         holdLocks()
         if (audio == null) {
-            audio = CallAudio(this) { if (foreground) updateNotification() }.also { it.start() }
+            audio = CallAudio.get(this).also {
+                it.onChanged = { if (foreground) updateNotification() }
+                it.start()
+            }
         }
     }
 
@@ -120,7 +123,11 @@ class CallService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val speakerNow = audio?.speaker ?: true
+        val routeLabel = when (audio?.toggleTarget) {
+            Route.EARPIECE -> R.string.action_earpiece
+            Route.AUTO -> R.string.action_headset
+            else -> R.string.action_speaker
+        }
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(if (sharing) R.string.share_title else R.string.call_title))
@@ -132,7 +139,7 @@ class CallService : Service() {
         // Nút đầu tiên: thấy ngay khi đang chia sẻ. Chỉ dừng chia sẻ, không rời cuộc gọi.
         if (sharing) builder.addAction(action(R.string.action_stop_sharing, ACTION_STOP_SHARING, 3))
         builder
-            .addAction(action(if (speakerNow) R.string.action_earpiece else R.string.action_speaker, ACTION_TOGGLE_SPEAKER, 1))
+            .addAction(action(routeLabel, ACTION_TOGGLE_ROUTE, 1))
             .addAction(action(R.string.action_exit, ACTION_EXIT, 2))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -175,6 +182,7 @@ class CallService : Service() {
         foreground = false // để share(false) bên dưới không gọi startForeground giữa lúc đang huỷ
         // Vuốt khỏi Recents: activity có thể không được onDestroy, service phải tự dừng việc chụp.
         if (sharing) onStopSharing?.invoke("system")
+        audio?.onChanged = null
         audio?.stop()
         audio = null
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -192,7 +200,7 @@ class CallService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val MAX_CALL_MS = 12L * 60 * 60 * 1000
         private const val ACTION_START = "dev.screenshare.android.START"
-        private const val ACTION_TOGGLE_SPEAKER = "dev.screenshare.android.TOGGLE_SPEAKER"
+        private const val ACTION_TOGGLE_ROUTE = "dev.screenshare.android.TOGGLE_ROUTE"
         private const val ACTION_EXIT = "dev.screenshare.android.EXIT"
         private const val ACTION_STOP_SHARING = "dev.screenshare.android.STOP_SHARING"
 

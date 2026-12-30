@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -35,6 +36,7 @@ import android.window.OnBackInvokedDispatcher
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -49,6 +51,8 @@ class MainActivity : Activity() {
     private lateinit var errorView: View
     private var webView: WebView? = null
     private lateinit var screenShare: ScreenShare
+    /** Cửa gửi trạng thái đường âm thanh về trang đang tải (AD22). */
+    private var audioReply: JavaScriptReplyProxy? = null
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -94,6 +98,8 @@ class MainActivity : Activity() {
         }
         CallService.onExit = { finishAndRemoveTask() }
         CallService.onStopSharing = { screenShare.stop(it) }
+        CallAudio.get(this).onState = { audioReply?.postMessage(it) }
+        CallAudio.get(this).onVolumeStream = { volumeControlStream = it }
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         createWebView()
@@ -125,6 +131,7 @@ class MainActivity : Activity() {
         web.webChromeClient = chrome
         addCallBridge(web)
         addScreenBridge(web)
+        addAudioBridge(web)
         webContainer.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webView = web
     }
@@ -153,6 +160,21 @@ class MainActivity : Activity() {
             if (view !== webView || !isMainFrame || !ServerAddress.isSameOrigin(sourceOrigin.toString(), origin)) return@addWebMessageListener
             if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
             screenShare.onMessage(message.data, reply)
+        }
+    }
+
+    /** AD22: chọn đường âm thanh từ trang. Cùng ranh giới với AndroidCall. */
+    private fun addAudioBridge(web: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(web, "AndroidAudio", setOf(origin)) { view, message, sourceOrigin, isMainFrame, reply ->
+            if (view !== webView || !isMainFrame || !ServerAddress.isSameOrigin(sourceOrigin.toString(), origin)) return@addWebMessageListener
+            if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+            val request = AudioMessage.parse(message.data) ?: return@addWebMessageListener
+            val callAudio = CallAudio.get(this)
+            audioReply = reply
+            if (request is AudioMessage.Select) callAudio.select(request.route)
+            // Luôn trả lời: trang vừa tải chưa có trạng thái, và lựa chọn không đổi gì cũng cần xác nhận.
+            reply.postMessage(callAudio.stateJson())
         }
     }
 
@@ -322,6 +344,7 @@ class MainActivity : Activity() {
 
     private fun resetCall() {
         screenShare.reset() // trang cũ đã chết: dừng chụp, đóng mọi peer
+        audioReply = null
         callActive = false
         pageReportsCalls = false
         micGranted = false
@@ -362,6 +385,8 @@ class MainActivity : Activity() {
             destroyWebView()
             CallService.onExit = null
             CallService.onStopSharing = null
+            CallAudio.get(this).onState = null
+            CallAudio.get(this).onVolumeStream = null
         }
         super.onDestroy()
     }

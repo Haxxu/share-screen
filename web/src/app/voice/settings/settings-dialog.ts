@@ -5,6 +5,8 @@ import { stopStream } from '../../webrtc/webrtc';
 import { Icon } from '../icon/icon';
 import { LogoutService } from '../logout.service';
 import { AudioSettingsService } from '../audio-settings.service';
+import { AndroidAudio } from '../route/android-audio.service';
+import { RouteList } from '../route/route-list';
 
 type Tab = 'voice' | 'account';
 
@@ -14,7 +16,7 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 /** Modal đơn giản: Esc hoặc bấm nền tối để đóng (chưa cần focus trap). */
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Icon],
+  imports: [Icon, RouteList],
   host: { class: 'font-sans' },
   template: `
     <div class="fixed inset-0 z-100 flex animate-fade-in items-center justify-center bg-black/70 phone:items-end" (click)="close()">
@@ -31,24 +33,30 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
               <p class="m-0 text-[13px] text-muted">{{ i.t('settings.noLabels') }}</p>
               <button class="btn" (click)="allowMic()">{{ i.t('settings.allowMic') }}</button>
             }
-            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.input') }}
-              <select class="field" (change)="setInput($any($event.target).value)">
-                <option value="" [selected]="!inputSelected()">{{ i.t('settings.default') }}</option>
-                @for (d of inputs(); track d.deviceId) {
-                  <option [value]="d.deviceId" [selected]="d.deviceId === s().inputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
-                }
-              </select>
-            </label>
-            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.output') }}
-              <select class="field" [disabled]="!sinkOk" (change)="cfg.update({ outputDeviceId: $any($event.target).value })">
-                <option value="" [selected]="!outputSelected()">{{ i.t('settings.default') }}</option>
-                @for (d of outputs(); track d.deviceId) {
-                  <option [value]="d.deviceId" [selected]="d.deviceId === s().outputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
-                }
-              </select>
-            </label>
-            @if (!sinkOk) {
-              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.sinkUnsupported') }}</p>
+            @if (app.state()) {
+              <!-- App Android: chọn đường âm thanh thay cho hai ô thiết bị của trình duyệt. -->
+              <h3 class="caps m-0 text-soft">{{ i.t('route.title') }}</h3>
+              <app-route-list />
+            } @else {
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.input') }}
+                <select class="field" (change)="setInput($any($event.target).value)">
+                  <option value="" [selected]="!inputSelected()">{{ i.t('settings.default') }}</option>
+                  @for (d of inputs(); track d.deviceId) {
+                    <option [value]="d.deviceId" [selected]="d.deviceId === s().inputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
+                  }
+                </select>
+              </label>
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.output') }}
+                <select class="field" [disabled]="!sinkOk" (change)="cfg.update({ outputDeviceId: $any($event.target).value })">
+                  <option value="" [selected]="!outputSelected()">{{ i.t('settings.default') }}</option>
+                  @for (d of outputs(); track d.deviceId) {
+                    <option [value]="d.deviceId" [selected]="d.deviceId === s().outputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
+                  }
+                </select>
+              </label>
+              @if (!sinkOk) {
+                <p class="m-0 text-[13px] text-muted">{{ i.t('settings.sinkUnsupported') }}</p>
+              }
             }
             <div class="flex w-full items-center gap-3">
               <button class="btn" (click)="testing() ? stopTest() : startTest()">{{ i.t(testing() ? 'settings.testStop' : 'settings.testStart') }}</button>
@@ -118,6 +126,7 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 export class SettingsDialog implements OnInit {
   protected readonly i = inject(I18n);
   protected readonly cfg = inject(AudioSettingsService);
+  protected readonly app = inject(AndroidAudio);
   protected readonly auth = inject(AuthService);
   private readonly session = inject(LogoutService);
 

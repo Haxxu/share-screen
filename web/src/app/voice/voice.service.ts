@@ -213,10 +213,7 @@ export class VoiceService {
     });
 
     // Đổi thiết bị vào / AEC / NS / AGC giữa cuộc gọi: mở lại mic rồi replaceTrack, không đàm phán lại.
-    const micKey = computed(() => {
-      const s = this.cfg.settings();
-      return `${s.inputDeviceId}|${s.aec}|${s.ns}|${s.agc}`;
-    });
+    const micKey = computed(() => this.cfg.micKey());
     effect(() => {
       const key = micKey();
       untracked(() => {
@@ -227,7 +224,7 @@ export class VoiceService {
     });
 
     // Đổi loa giữa cuộc gọi.
-    const outKey = computed(() => this.cfg.settings().outputDeviceId);
+    const outKey = computed(() => this.cfg.outputId());
     effect(() => {
       const id = outKey();
       untracked(() => void this.out?.setOutput(id));
@@ -335,15 +332,14 @@ export class VoiceService {
     }
     this.out = new AudioOut();
     this.out.setDeafened(this.controls.deafened());
-    void this.out.setOutput(this.cfg.settings().outputDeviceId);
+    void this.out.setOutput(this.cfg.outputId());
     this.mic = new MicEngine(this.cfg, this.out.ctx, (what) => this.onMicTrouble(what));
     this.micEngine.set(this.mic);
     this.recovery = new MicRecovery({ attempt: () => this.openMic(), failed: (e) => this.micFailed(e) });
     this.listenAudioWake();
     this.mic.setOff(this.controls.micOff());
     this.mic.listen();
-    const s = this.cfg.settings();
-    this.micKeyApplied = `${s.inputDeviceId}|${s.aec}|${s.ns}|${s.agc}`;
+    this.micKeyApplied = this.cfg.micKey();
   }
 
   private async ensureMic(): Promise<void> {
@@ -432,7 +428,7 @@ export class VoiceService {
   }
 
   private async checkOutputStillThere(): Promise<void> {
-    const id = this.cfg.settings().outputDeviceId;
+    const id = this.cfg.outputId();
     if (!id || !this.out) return;
     const devices = await navigator.mediaDevices.enumerateDevices();
     if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === id)) {

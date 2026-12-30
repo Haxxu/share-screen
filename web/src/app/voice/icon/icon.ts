@@ -18,7 +18,9 @@ export type IconName =
   | 'clock'
   | 'expand'
   | 'log-out'
-  | 'download';
+  | 'download'
+  | 'headset'
+  | 'smartphone';
 
 /**
  * Bộ icon nhỏ, 24×24, nét vẽ (stroke) theo `currentColor` nên đổi màu bằng `text-*`.
@@ -84,6 +86,12 @@ export type IconName =
         }
         @case ('download') {
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" />
+        }
+        @case ('headset') {
+          <path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z" /><path d="M21 16v2a4 4 0 0 1-4 4h-5" />
+        }
+        @case ('smartphone') {
+          <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />
         }
         @case ('expand') {
           <path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" />

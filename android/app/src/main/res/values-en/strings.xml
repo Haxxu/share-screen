@@ -13,6 +13,7 @@
     <string name="call_text">Tap to return</string>
     <string name="action_speaker">Speaker</string>
     <string name="action_earpiece">Earpiece</string>
+    <string name="action_headset">Headset</string>
     <string name="action_exit">Exit</string>
     <string name="share_title">Sharing your screen</string>
     <string name="share_text">Everything on screen, including notifications, is being sent</string>

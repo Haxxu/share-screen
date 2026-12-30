@@ -90,6 +90,7 @@ export class MicEngine {
   async acquire(): Promise<{ fellBack: boolean }> {
     let fellBack = false;
     let stream: MediaStream;
+    await this.cfg.prepareMic();
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: this.cfg.micConstraints() });
     } catch (e) {
