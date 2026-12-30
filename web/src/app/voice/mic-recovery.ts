@@ -37,6 +37,7 @@ export class MicRecovery {
   /** Tự động (track ended, trang hiện lại, cắm thiết bị). Đang chạy thì gộp thành một lần nữa sau đó. */
   retry(): void {
     if (this.denied || this.cancelled) return;
+    this.newProblem();
     if (performance.now() - this.lastOk < FLAP_MS) this.later();
     else void this.run();
   }
@@ -44,6 +45,7 @@ export class MicRecovery {
   /** Hẹn thử lại sau (mặc định theo backoff). Đã hẹn rồi thì thôi. */
   later(delayMs?: number): void {
     if (this.denied || this.cancelled || this.timer !== undefined) return;
+    if (delayMs !== undefined) this.newProblem();
     const delay = delayMs ?? BACKOFF_MS[Math.min(this.tries++, BACKOFF_MS.length - 1)];
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -64,6 +66,11 @@ export class MicRecovery {
     this.settled();
   }
 
+  /** Sự cố MỚI sau một quãng chạy ổn: tính backoff lại từ đầu (các lần thử lại của cùng sự cố thì không). */
+  private newProblem(): void {
+    if (performance.now() - this.lastOk > STABLE_MS) this.tries = 0;
+  }
+
   private run(): Promise<void> {
     if (this.cancelled) return Promise.resolve();
     if (this.running) {
@@ -79,7 +86,6 @@ export class MicRecovery {
       this.again = false;
       clearTimeout(this.timer);
       this.timer = undefined;
-      if (performance.now() - this.lastOk > STABLE_MS && this.lastOk > 0) this.tries = 0;
       try {
         const healthy = await this.host.attempt();
         if (this.cancelled) return;

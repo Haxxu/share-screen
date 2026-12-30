@@ -17,7 +17,7 @@ import { WATCH_QUALITIES, WatchQuality } from './watch-quality';
   imports: [LivePlayer, Icon],
   host: { class: 'flex w-full min-w-0 flex-col gap-2 text-left' },
   template: `
-    <div class="flex items-center gap-2 phone:flex-wrap">
+    <div class="flex flex-wrap items-center gap-2 [&>button]:whitespace-nowrap">
       <span class="badge-live text-[11px]">LIVE</span>
       <b class="min-w-0 truncate text-strong" [title]="s.watching() ?? ''">{{ i.t('stream.watching', { name: voice.nameOf(s.watching() ?? '') }) }}</b>
       <span class="flex-1"></span>
