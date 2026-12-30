@@ -24,8 +24,12 @@ public interface VoiceRegistry {
      * Một tin liên quan tới stream cần gửi SAU khi nhả khoá. subject: WATCHER_JOINED/WATCHER_LEFT → username người
      * xem; ENDED → username người stream. Registry không biết dạng tin trên dây, handler tự dựng.
      */
-    record StreamEvent(Kind kind, WebSocketSession to, String subject) {
-        public enum Kind { WATCHER_JOINED, WATCHER_LEFT, ENDED }
+    record StreamEvent(Kind kind, WebSocketSession to, String subject, ViewRequest view) {
+        public enum Kind { WATCHER_JOINED, WATCHER_LEFT, WATCHER_VIEW, ENDED }
+
+        public StreamEvent(Kind kind, WebSocketSession to, String subject) {
+            this(kind, to, subject, null);
+        }
     }
 
     /**
@@ -116,8 +120,21 @@ public interface VoiceRegistry {
     /** Kết thúc stream của chính mình. Idempotent (không live thì Ok không đổi). */
     StreamResult stopStream(String username, WebSocketSession session);
 
-    /** Xem stream của streamer: atomic kiểm tra live + cùng kênh + sức chứa, và bỏ stream đang xem trước đó. */
-    StreamResult watch(String username, WebSocketSession session, String streamer);
+    /**
+     * Xem stream của streamer: atomic kiểm tra live + cùng kênh + sức chứa, và bỏ stream đang xem trước đó.
+     * view (có thể null: client cũ) đi kèm sự kiện WATCHER_JOINED, registry không lưu.
+     */
+    StreamResult watch(String username, WebSocketSession session, String streamer, ViewRequest view);
+
+    default StreamResult watch(String username, WebSocketSession session, String streamer) {
+        return watch(username, session, streamer, null);
+    }
+
+    /**
+     * Đổi chất lượng xin xem: CHỈ chuyển tiếp nếu người gửi đang xem đúng streamer này ngay lúc này (kiểm trong
+     * cùng bước khoá). Không đang xem = tin đến muộn → Ok không có sự kiện.
+     */
+    StreamResult view(String username, WebSocketSession session, String streamer, ViewRequest view);
 
     /** Thôi xem. Idempotent. */
     StreamResult unwatch(String username, WebSocketSession session, String streamer);

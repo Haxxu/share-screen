@@ -7,6 +7,8 @@ import { DEFAULT_ICE_SERVERS } from '../webrtc/webrtc';
 import { AudioOut } from './audio-out';
 import { AudioSettingsService } from './audio-settings.service';
 import { MicEngine, SPEAK_HOLD_MS } from './mic-engine';
+import { MicRecovery } from './mic-recovery';
+import { isPhone } from './stream/watch-quality';
 import { MAX_REBUILDS, PeerDetail, PeerHost, PeerSample, VoicePeer } from './voice-peer';
 import { CLOSE_VOICE_REPLACED, PeerStatus, VOICE_PC, VoiceChannelInfo, VoiceJoinedMessage, VoiceMember, VoiceServerInfo } from './voice-protocol';
 import { VoiceControlsService } from './voice-controls.service';
@@ -16,6 +18,8 @@ const CHANNEL_KEY = 'voice.channel';
 const REMOTE_SPEAK_LEVEL = 0.01;
 const SPEAK_POLL_MS = 100;
 const PING_POLL_MS = 2_000;
+/** Hệ điều hành tắt mic quá chừng này mà chưa trả lại → thử mở lại. */
+const MUTE_REACQUIRE_MS = 5_000;
 /** Server giữ thành viên mất kết nối 20 s (VD11): peer của người "biến mất khỏi danh sách" giữ thêm chừng đó. */
 const ORPHAN_GRACE_MS = 25_000;
 
@@ -61,6 +65,8 @@ export class VoiceService {
   readonly notice = signal<VoiceNotice | null>(null);
   /** Mic không mở được: đang ở chế độ chỉ nghe. */
   readonly receiveOnly = signal(false);
+  /** Hệ điều hành đang tạm lấy mic (cuộc gọi điện thoại…). */
+  readonly micPaused = computed(() => this.micEngine()?.systemMuted() ?? false);
 
   /** username → displayName mới nhất từ voice-servers (chỉ người có tên hiển thị). */
   private readonly displayNames = computed(() => {
@@ -141,6 +147,9 @@ export class VoiceService {
 
   private out: AudioOut | null = null;
   private mic: MicEngine | null = null;
+  private readonly micEngine = signal<MicEngine | null>(null);
+  private recovery: MicRecovery | null = null;
+  private audioWake: AbortController | null = null;
   /** Công khai (chỉ đọc từ ngoài): StreamService (V4) dùng cùng bộ STUN/TURN mà server cấp khi vào kênh. */
   iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
   private readonly peers = new Map<string, VoicePeer>();
@@ -195,6 +204,8 @@ export class VoiceService {
       const deaf = this.controls.deafened();
       this.controls.micMuted();
       untracked(() => {
+        // Bấm bật mic khi đang chỉ-nghe = người dùng muốn thử lại (vd vừa cấp quyền trong Cài đặt Android).
+        if (!off && this.receiveOnly()) void this.recovery?.userRetry();
         this.mic?.setOff(off);
         this.out?.setDeafened(deaf);
         if (this.phase() === 'joined') this.sendState();
@@ -202,27 +213,27 @@ export class VoiceService {
     });
 
     // Đổi thiết bị vào / AEC / NS / AGC giữa cuộc gọi: mở lại mic rồi replaceTrack, không đàm phán lại.
-    const micKey = computed(() => {
-      const s = this.cfg.settings();
-      return `${s.inputDeviceId}|${s.aec}|${s.ns}|${s.agc}`;
-    });
+    const micKey = computed(() => this.cfg.micKey());
     effect(() => {
       const key = micKey();
       untracked(() => {
         if (!this.mic || key === this.micKeyApplied) return;
         this.micKeyApplied = key;
-        void this.swapMic();
+        void this.recovery?.userRetry(); // một hàng đợi chung với tự mở lại: không chồng getUserMedia
       });
     });
 
     // Đổi loa giữa cuộc gọi.
-    const outKey = computed(() => this.cfg.settings().outputDeviceId);
+    const outKey = computed(() => this.cfg.outputId());
     effect(() => {
       const id = outKey();
       untracked(() => void this.out?.setOutput(id));
     });
 
-    const onDeviceChange = () => void this.checkOutputStillThere();
+    const onDeviceChange = () => {
+      void this.checkOutputStillThere();
+      if (this.mic && !this.mic.track) this.recovery?.retry(); // vừa cắm mic
+    };
     navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
 
     inject(DestroyRef).onDestroy(() => {
@@ -321,50 +332,103 @@ export class VoiceService {
     }
     this.out = new AudioOut();
     this.out.setDeafened(this.controls.deafened());
-    void this.out.setOutput(this.cfg.settings().outputDeviceId);
-    this.mic = new MicEngine(this.cfg, this.out.ctx, () => void this.onMicEnded());
+    void this.out.setOutput(this.cfg.outputId());
+    this.mic = new MicEngine(this.cfg, this.out.ctx, (what) => this.onMicTrouble(what));
+    this.micEngine.set(this.mic);
+    this.recovery = new MicRecovery({ attempt: () => this.openMic(), failed: (e) => this.micFailed(e) });
+    this.listenAudioWake();
     this.mic.setOff(this.controls.micOff());
     this.mic.listen();
-    const s = this.cfg.settings();
-    this.micKeyApplied = `${s.inputDeviceId}|${s.aec}|${s.ns}|${s.agc}`;
+    this.micKeyApplied = this.cfg.micKey();
   }
 
   private async ensureMic(): Promise<void> {
     if (!this.mic || this.mic.track) return;
-    try {
-      const { fellBack } = await this.mic.acquire();
-      this.receiveOnly.set(false);
-      if (fellBack) this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micFallback') });
-    } catch (e) {
-      // Từ chối quyền / không có mic: vẫn vào kênh để NGHE (receive-only).
+    await this.recovery?.userRetry();
+  }
+
+  /** Một lần mở mic (do MicRecovery gọi, không bao giờ chạy chồng nhau). */
+  private async openMic(): Promise<boolean> {
+    const mic = this.mic;
+    if (!mic || this.phase() === 'idle') return true;
+    const releaseFirst = !mic.track || mic.track.readyState === 'ended' || isPhone();
+    const { fellBack } = await mic.reacquire(releaseFirst);
+    if (this.mic !== mic) return true;
+    this.receiveOnly.set(false);
+    if (fellBack) this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micFallback') });
+    else if (this.notice()?.text.startsWith(this.i.t('voice.warn.micError'))) this.notice.set(null);
+    await this.sendMicToPeers();
+    return !mic.systemMuted();
+  }
+
+  /** Trả true = nên tự thử lại. */
+  private micFailed(e: unknown): boolean {
+    console.warn('Mở mic lỗi', e);
+    const stillWorking = !!this.mic?.track && this.mic.track.readyState === 'live';
+    // Từ chối quyền / không có mic: vẫn ở trong kênh để NGHE (receive-only).
+    if (!stillWorking) {
       this.receiveOnly.set(true);
-      const name = e instanceof DOMException ? e.name : '';
-      const key = name === 'NotAllowedError' || name === 'SecurityError' ? 'voice.warn.micDenied' : name === 'NotFoundError' ? 'voice.warn.micNone' : 'voice.warn.micError';
-      this.notice.set({ kind: 'warn', text: this.i.t(key) });
+      void this.sendMicToPeers();
+    }
+    const name = e instanceof DOMException ? e.name : '';
+    const denied = isPhone() ? 'voice.warn.micDeniedPhone' : 'voice.warn.micDenied';
+    const key = name === 'NotAllowedError' || name === 'SecurityError' ? denied : name === 'NotFoundError' ? 'voice.warn.micNone' : 'voice.warn.micError';
+    this.notice.set({ kind: 'warn', text: this.i.t(key) });
+    // Còn mic cũ chạy tốt (đổi thiết bị lỗi) thì thôi; không có thiết bị thì chờ devicechange.
+    return !stillWorking && name !== 'NotFoundError';
+  }
+
+  /** Peer tạo SAU lúc này tự lấy track mới qua host.micTrack(). */
+  private async sendMicToPeers(): Promise<void> {
+    const track = this.mic?.track ?? null;
+    await Promise.all([...this.peers.values()].filter((p) => !p.isClosed).map((p) => p.replaceMic(track).catch((e) => console.warn('replaceTrack lỗi', e))));
+  }
+
+  private onMicTrouble(what: 'ended' | 'muted' | 'unmuted'): void {
+    if (what === 'ended') {
+      this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micLost') });
+      this.recovery?.retry();
+    } else if (what === 'muted') {
+      this.recovery?.later(MUTE_REACQUIRE_MS);
+    } else if (this.mic?.track?.readyState === 'live') {
+      this.recovery?.settled();
     }
   }
 
-  private async swapMic(): Promise<void> {
-    if (!this.mic || this.phase() === 'idle') return;
-    try {
-      const { fellBack } = await this.mic.reacquire();
-      this.receiveOnly.set(false);
-      if (fellBack) this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micFallback') });
-      await Promise.all([...this.peers.values()].map((p) => p.replaceMic(this.mic!.track)));
-    } catch (e) {
-      console.warn('Đổi mic lỗi, giữ mic cũ', e);
-      this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micError') });
-    }
+  /**
+   * Điện thoại hay "ngắt" AudioContext (cuộc gọi, chuyển app): cả bộ đo mic lẫn tiếng người khác đều câm.
+   * Đánh thức lại khi trang hiện, khi trạng thái đổi và khi người dùng chạm vào màn hình.
+   */
+  private listenAudioWake(): void {
+    this.audioWake?.abort();
+    this.audioWake = new AbortController();
+    const { signal } = this.audioWake;
+    const wake = () => {
+      this.out?.resume();
+      this.mic?.evaluate();
+    };
+    this.out?.ctx.addEventListener('statechange', wake, { signal });
+    document.addEventListener('pointerdown', wake, { signal, capture: true });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) return;
+        wake();
+        const mic = this.mic;
+        if (mic && (!mic.track || mic.track.readyState === 'ended' || mic.systemMuted())) this.recovery?.retry();
+      },
+      { signal },
+    );
   }
 
-  /** Rút mic USB: track `ended`. Mở lại với thiết bị còn lại (mặc định). */
-  private async onMicEnded(): Promise<void> {
-    this.notice.set({ kind: 'warn', text: this.i.t('voice.warn.micLost') });
-    await this.swapMic();
+  /** Nút giữ-để-nói (cảm ứng). */
+  setTalk(held: boolean, immediate = false): void {
+    this.mic?.setTalk(held, immediate);
+    this.transmitting.set(this.mic?.transmitting() ?? false); // không đợi vòng đo: nút phải sáng ngay
   }
 
   private async checkOutputStillThere(): Promise<void> {
-    const id = this.cfg.settings().outputDeviceId;
+    const id = this.cfg.outputId();
     if (!id || !this.out) return;
     const devices = await navigator.mediaDevices.enumerateDevices();
     if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === id)) {
@@ -377,8 +441,13 @@ export class VoiceService {
     this.stopTimers();
     if (this.visListener) document.removeEventListener('visibilitychange', this.visListener);
     this.visListener = undefined;
+    this.recovery?.cancel();
+    this.recovery = null;
+    this.audioWake?.abort();
+    this.audioWake = null;
     this.mic?.dispose(); // tắt mic thật: đèn mic của Chrome phải tắt
     this.mic = null;
+    this.micEngine.set(null);
     this.out?.close();
     this.out = null;
     this.speaking.set(new Set());

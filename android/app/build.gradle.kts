@@ -17,8 +17,8 @@ android {
         applicationId = "dev.screenshare.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -33,10 +33,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64 cho emulator
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            ndk { abiFilters += "arm64-v8a" } // libwebrtc: chỉ giữ ABI của điện thoại thật
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -54,5 +58,8 @@ android {
 dependencies {
     implementation("androidx.core:core:1.20.0")
     implementation("androidx.webkit:webkit:1.18.0")
+    // libwebrtc build sẵn (BSD-3), nhánh webrtc-sdk bám sát Chromium; .so đã căn trang 16 KB.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517") // org.json trong android.jar chỉ là stub khi chạy unit test
 }

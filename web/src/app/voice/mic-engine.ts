@@ -66,11 +66,22 @@ export class MicEngine {
   /** Ngưỡng đang áp dụng (dBFS), UI có thể vẽ. */
   readonly thresholdDb = signal(-45);
 
+  /** Hệ điều hành đang tắt tiếng mic (track `mute`, vd có cuộc gọi điện thoại): hiện "Mic tạm dừng". */
+  readonly systemMuted = signal(false);
+  private sendMuted = false;
+  private meterMuted = false;
+  private touchHeld = false;
+  private releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly onCtxState = () => this.evaluate();
+
   constructor(
     private readonly cfg: AudioSettingsService,
     private readonly ctx: AudioContext,
-    private readonly onEnded: () => void,
-  ) {}
+    /** ended: track chết, phải mở lại. muted/unmuted: hệ điều hành tắt/trả tiếng. */
+    private readonly onTrouble: (what: 'ended' | 'muted' | 'unmuted') => void,
+  ) {
+    ctx.addEventListener('statechange', this.onCtxState);
+  }
 
   /**
    * Mở mic theo cài đặt. Thiết bị đã lưu không còn cắm → OverconstrainedError → thử lại với mặc định.
@@ -79,6 +90,7 @@ export class MicEngine {
   async acquire(): Promise<{ fellBack: boolean }> {
     let fellBack = false;
     let stream: MediaStream;
+    await this.cfg.prepareMic();
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: this.cfg.micConstraints() });
     } catch (e) {
@@ -89,16 +101,28 @@ export class MicEngine {
         throw e;
       }
     }
+    // Đã rời kênh trong lúc chờ: tắt ngay, không để đèn mic sáng.
+    if (this.disposed) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw new DOMException('mic engine disposed', 'AbortError');
+    }
     this.attach(stream);
     return { fellBack };
   }
 
-  /** Thay mic (đổi thiết bị / AEC / NS / AGC). Trả track mới để VoiceService replaceTrack. */
-  async reacquire(): Promise<{ fellBack: boolean }> {
+  /**
+   * Thay mic (đổi thiết bị / AEC / NS / AGC / mic chết). Sau đó VoiceService replaceTrack track mới.
+   * @param releaseFirst điện thoại: thường chỉ một luồng thu được tại một thời điểm → phải dừng cái cũ TRƯỚC.
+   *   Máy tính: giữ cái cũ tới khi cái mới chạy, thiết bị mới lỗi thì vẫn còn mic nói tiếp.
+   */
+  async reacquire(releaseFirst: boolean): Promise<{ fellBack: boolean }> {
+    if (releaseFirst) {
+      this.release();
+      return this.acquire();
+    }
     const oldStream = this.stream;
     const oldMeter = this.meterTrack;
     const oldSource = this.source;
-    // Không dừng mic cũ trước: nếu thiết bị mới lỗi thì vẫn còn mic cũ nói tiếp được.
     const res = await this.acquire();
     oldSource?.disconnect();
     oldMeter?.stop();
@@ -106,24 +130,60 @@ export class MicEngine {
     return res;
   }
 
+  private release(): void {
+    this.source?.disconnect();
+    this.meterTrack?.stop();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.source = null;
+    this.meterTrack = null;
+    this.stream = null;
+    this.track = null;
+    this.vaGate = this.speechFlag = false;
+    this.sendMuted = this.meterMuted = false;
+    this.systemMuted.set(false);
+    this.evaluate();
+  }
+
   private attach(stream: MediaStream): void {
     const track = stream.getAudioTracks()[0];
     track.enabled = false; // chưa quyết định nói hay không → mặc định im, evaluate() mở sau
     this.stream = stream;
     this.track = track;
-    track.addEventListener('ended', () => {
-      if (this.track === track) this.onEnded(); // rút USB mic: VoiceService thử mở lại với mặc định
-    });
-    this.meterTrack = track.clone();
+    const meter = track.clone();
     // clone() chép cả trạng thái enabled=false ở trên → track đo sẽ luôn im lặng và Voice Activity không bao giờ
     // mở mic (lỗi bắt được khi thử 2 tab). Track đo phải luôn bật, độc lập với track gửi đi.
-    this.meterTrack.enabled = true;
-    this.source = this.ctx.createMediaStreamSource(new MediaStream([this.meterTrack]));
+    meter.enabled = true;
+    this.meterTrack = meter;
+    this.sendMuted = track.muted;
+    this.meterMuted = meter.muted;
+    this.systemMuted.set(this.sendMuted || this.meterMuted);
+    // Hai track (gốc và bản đo) nhận sự kiện ĐỘC LẬP nhau nên phải nghe cả hai.
+    this.watch(track, 'send');
+    this.watch(meter, 'meter');
+    this.source = this.ctx.createMediaStreamSource(new MediaStream([meter]));
     // KHÔNG nối ra loa: chỉ đo, không nghe lại mình.
     if (this.vad) this.source.connect(this.vad);
     else if (this.analyser) this.source.connect(this.analyser);
     else void this.initMeter(); // lần đầu: nạp worklet (bất đồng bộ), xong sẽ nối source hiện tại
     this.evaluate();
+  }
+
+  private watch(t: MediaStreamTrack, which: 'send' | 'meter'): void {
+    const current = () => (which === 'send' ? this.track : this.meterTrack) === t;
+    t.addEventListener('ended', () => {
+      if (current()) this.onTrouble('ended'); // rút USB mic, hệ điều hành thu hồi: VoiceService mở lại
+    });
+    const muted = (m: boolean) => () => {
+      if (!current()) return;
+      if (which === 'send') this.sendMuted = m;
+      else this.meterMuted = m;
+      const was = this.systemMuted();
+      this.systemMuted.set(this.sendMuted || this.meterMuted);
+      this.evaluate();
+      if (was !== this.systemMuted()) this.onTrouble(this.systemMuted() ? 'muted' : 'unmuted');
+    };
+    t.addEventListener('mute', muted(true));
+    t.addEventListener('unmute', muted(false));
   }
 
   private async initMeter(): Promise<void> {
@@ -188,6 +248,35 @@ export class MicEngine {
 
   // ---------- Push to Talk ----------
 
+  /**
+   * Nút giữ-để-nói trên màn cảm ứng.
+   * @param immediate đóng mic ngay, bỏ độ trễ nhả (trang ẩn, mất focus).
+   */
+  setTalk(held: boolean, immediate = false): void {
+    if (held) {
+      this.touchHeld = true;
+      this.evaluate();
+      return;
+    }
+    if (immediate) this.releaseUntil = 0;
+    if (!this.touchHeld) {
+      this.evaluate();
+      return;
+    }
+    this.touchHeld = false;
+    if (immediate) this.evaluate();
+    else this.startReleaseDelay();
+  }
+
+  private startReleaseDelay(): void {
+    const ms = this.cfg.settings().pttReleaseMs;
+    this.releaseUntil = performance.now() + ms;
+    // Không chỉ trông vào nhịp của bộ đo (nó đứng khi AudioContext bị ngắt): mic PHẢI đóng.
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = setTimeout(() => this.evaluate(), ms + 5);
+    this.evaluate();
+  }
+
   /** Bật lắng nghe phím PTT (gọi khi vào kênh). */
   listen(): void {
     if (this.listening) return;
@@ -233,8 +322,7 @@ export class MicEngine {
   private readonly releaseKey = (): void => {
     if (!this.keyHeld) return;
     this.keyHeld = false;
-    this.releaseUntil = performance.now() + this.cfg.settings().pttReleaseMs;
-    this.evaluate();
+    this.startReleaseDelay();
   };
 
   private readonly onVisibility = (): void => {
@@ -271,9 +359,12 @@ export class MicEngine {
   /** Tính transmitting và ghi vào track.enabled. Gọi từ vòng đo, khi bấm phím, khi đổi mute. */
   evaluate(now = performance.now()): void {
     const s = this.cfg.settings();
-    const gate = s.pushToTalk ? this.keyHeld || now < this.releaseUntil : this.vaGate;
-    const tx = !!this.track && !this.off && gate;
-    if (this.track && this.track.enabled !== tx) this.track.enabled = tx;
+    // Bộ đo chết (AudioContext bị ngắt, track đo bị tắt tiếng): Voice Activity không được lẳng lặng đóng mic mãi.
+    const meterDead = !!this.track && (this.ctx.state !== 'running' || this.meterMuted);
+    const gate = s.pushToTalk ? this.keyHeld || this.touchHeld || now < this.releaseUntil : meterDead || this.vaGate;
+    const open = !!this.track && !this.off && gate;
+    if (this.track && this.track.enabled !== open) this.track.enabled = open;
+    const tx = open && !this.sendMuted; // hệ điều hành đang tắt mic thì không có gì được gửi: đừng báo đang phát
     if (this.transmitting() !== tx) this.transmitting.set(tx);
     const sp = tx && this.speechFlag;
     if (this.speaking() !== sp) this.speaking.set(sp);
@@ -286,6 +377,10 @@ export class MicEngine {
     this.disposed = true;
     clearInterval(this.timer);
     this.timer = undefined;
+    clearTimeout(this.releaseTimer);
+    this.ctx.removeEventListener('statechange', this.onCtxState);
+    this.touchHeld = false;
+    this.systemMuted.set(false);
     if (this.vad) this.vad.port.onmessage = null;
     this.vad?.disconnect();
     this.mute?.disconnect();

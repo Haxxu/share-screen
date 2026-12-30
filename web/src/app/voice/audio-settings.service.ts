@@ -1,4 +1,5 @@
-import { Injectable, effect, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
+import { AndroidAudio } from './route/android-audio.service';
 
 export interface AudioSettings {
   /** '' = thiết bị mặc định của hệ thống. */
@@ -84,6 +85,8 @@ export class AudioSettingsService {
    * cũng làm mic mở.
    */
   readonly recordingKey = signal(false);
+  /** App Android: đường âm thanh do app chọn (AD19), lựa chọn thiết bị của trình duyệt không dùng. */
+  private readonly app = inject(AndroidAudio);
 
   constructor() {
     effect(() => localStorage.setItem(KEY, JSON.stringify(this.settings())));
@@ -124,15 +127,35 @@ export class AudioSettingsService {
     return 0;
   }
 
+  /** Khử echo thực dùng: đường âm thanh của app Android có thể phải ép bật/tắt (AD21). */
+  echoCancellation(): boolean {
+    const forced = this.app.state()?.aec;
+    return forced === 'on' ? true : forced === 'off' ? false : this.settings().aec;
+  }
+
+  /** Đổi chuỗi này = phải mở lại mic. */
+  micKey(): string {
+    const s = this.settings();
+    return `${this.app.present ? '' : s.inputDeviceId}|${this.echoCancellation()}|${s.ns}|${s.agc}`;
+  }
+
+  outputId(): string {
+    return this.app.present ? '' : this.settings().outputDeviceId;
+  }
+
+  prepareMic(): Promise<void> {
+    return this.app.prepareMic();
+  }
+
   /** Constraint getUserMedia theo cài đặt hiện tại. `withDevice=false` khi thiết bị đã lưu không còn cắm. */
   micConstraints(withDevice = true): MediaTrackConstraints {
     const s = this.settings();
     return {
-      echoCancellation: s.aec,
+      echoCancellation: this.echoCancellation(),
       noiseSuppression: s.ns,
       autoGainControl: s.agc,
       channelCount: 1,
-      ...(withDevice && s.inputDeviceId ? { deviceId: { exact: s.inputDeviceId } } : {}),
+      ...(this.app.present ? this.app.micDevice() : withDevice && s.inputDeviceId ? { deviceId: { exact: s.inputDeviceId } } : {}),
     };
   }
 }

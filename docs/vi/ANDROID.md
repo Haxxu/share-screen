@@ -19,7 +19,7 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 | AD5 | Trang báo vào/rời cuộc gọi qua `addWebMessageListener`, chỉ cho origin của server | Service chỉ chạy khi đang gọi (đỡ pin); origin khác không chạm được code native |
 | AD6 | Địa chỉ server nhập ở lần mở đầu, lưu trên điện thoại | Repo và APK công khai; không ghi cứng domain |
 | AD7 | Link ra ngoài origin của server mở bằng trình duyệt thường; mic chỉ cấp cho origin đó | Trang khác không bao giờ chạy trong app |
-| AD8 | Mặc định phát loa ngoài khi đang gọi, có tai nghe thì dùng tai nghe; có nút đổi loa ngoài/loa thoại trên thông báo | Xử lý vấn đề 2. Nút này chưa kiểm chứng: máy ảo không có loa thoại |
+| AD8 | ~~Mặc định loa ngoài, có tai nghe thì dùng tai nghe; nút đổi loa ngoài/loa thoại~~ | Thay bằng AD19 ([đường âm thanh](#đường-âm-thanh-cho-tai-nghe-ad19ad22)) |
 | AD9 | Picture-in-Picture native, chỉ khi video đang fullscreen | WebView không có PiP cho video; thu nhỏ cả trang thì không đọc được |
 
 ## Khi hỏng
@@ -33,7 +33,7 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 
 ## Giai đoạn
 - **A0 (spike)**: AD1–AD9 ở mức tối thiểu. Đạt = trên máy thật, vào voice, dùng Facebook 5 phút mà đầu bên kia vẫn nghe bạn bè nói.
-- **A1**: nút tắt mic trên thông báo, ngừng giải mã video khi app bị ẩn.
+- **A1**: xem nhẹ hơn, xử lý mic trên điện thoại, live từ điện thoại (bên dưới).
 - Nếu A0 hỏng trên máy thật: viết client WebRTC native (lớn hơn nhiều), quyết định riêng.
 
 ## Kết quả A0
@@ -54,3 +54,86 @@ Chỉ người đã đăng nhập mới tải được (menu tài khoản, hoặ
 | Trang kiểm tra lại phiên trước khi bắt đầu tải | Hết phiên thì về trang đăng nhập, không lưu nội dung lỗi 401 thành `.apk` |
 
 Đánh đổi: không có ETag thì trình duyệt không tải tiếp được khi rớt mạng, phải tải lại từ đầu.
+
+## A1: xem nhẹ hơn, mic tốt hơn, live từ điện thoại
+
+### Xem nhẹ hơn (web + server)
+| # | Quyết định | Vì sao |
+|---|---|---|
+| AD10 | Người xem gửi **yêu cầu xem** `{maxShortSide, maxFps, paused, mobile}`; người phát chỉ áp vào sender của đúng người đó (`scaleResolutionDownBy`, `maxFramerate`, `maxBitrate`, `active`) | Một điện thoại không được làm giảm chất lượng của người khác; không phải đàm phán lại. Dùng cạnh ngắn thay vì chiều cao để stream dọc từ điện thoại thu nhỏ đúng |
+| AD11 | Điện thoại mặc định "Tự động": 1080p30, dùng 4G/5G thì 720p30. Lựa chọn: Tự động / Tiết kiệm data (720p30, khoảng 1,5 Mbps) / Nét (như nguồn) | 1440p60 lên tới 15,5 Mbps, khoảng 7 GB mỗi giờ |
+| AD12 | Trang bị ẩn (không ở PiP) quá 3 giây → `paused`: ngừng gửi hình, tiếng và voice vẫn chạy; hiện lại → có hình | Không ai nhìn; đỡ data và pin |
+| AD13 | Codec để Auto thì người xem bằng điện thoại được ưu tiên H.264 | Điện thoại thường giải mã bằng phần cứng |
+
+`voice-stream-watch` có thể kèm `view`; tin mới `voice-stream-view {streamer, view}` để đổi khi đang xem. Server kiểm tra người gửi có đang xem stream đó không, kiểm tra và kẹp giá trị, rồi chỉ chuyển đúng các field đó: `voice-stream-watcher-joined {username, view}` và `voice-stream-watcher-view {username, view}`. Server không lưu gì: người xem gửi lại view sau mỗi offer thế hệ mới. Client cũ không có `view` vẫn nhận chất lượng đầy đủ.
+
+### Mic trên điện thoại (web)
+| Trường hợp | Xử lý |
+|---|---|
+| Push to Talk trên màn hình cảm ứng | Nút lớn giữ để nói; thả tay, bị huỷ hay mất con trỏ thì luôn đóng mic |
+| Hệ thống chiếm mic (track `mute`), vd có cuộc gọi đến | Huy hiệu "Mic tạm dừng"; có `unmute` thì chạy tiếp, không có thì xin lại mic |
+| Track `ended` khi đang ẩn | Xin lại có giãn cách, và thử lại khi trang hiện; không bao giờ xin chồng nhau |
+| `AudioContext` bị treo/ngắt | Resume khi trang hiện, khi `statechange` và khi chạm; vòng đo mức chết thì Voice Activity không được để mic đóng trong im lặng |
+
+### Live từ điện thoại (native)
+WebView không có `getDisplayMedia`, nên phần chụp, mã hoá và kết nối video là native; trang vẫn lo signaling, quyền và UI.
+
+| # | Quyết định | Vì sao |
+|---|---|---|
+| AD14 | `MediaProjection` → libwebrtc native → mỗi người xem một kết nối sendonly | H.264 phần cứng, chạy khi app khác đang mở. Đưa frame qua trang thì phải mã hoá hai lần và phụ thuộc WebView bị ẩn |
+| AD15 | Dùng y nguyên tin signaling và tên `stream:<user>` như stream từ máy tính; trang chuyển SDP/ICE cho native | Người xem và server không phân biệt được |
+| AD16 | Lần nào cũng qua hộp thoại xin phép của hệ thống, service loại `mediaProjection` chỉ khi đang live, có nút Dừng trên thông báo | Luật Android, và người dùng phải luôn thấy màn hình đang được chia sẻ |
+| AD17 | Mặc định 720p30, chọn được 1080p30 / 1080p60; độ phân giải tính theo cạnh ngắn | Upload và nhiệt; 3 người xem là tới 3 bộ mã hoá |
+| AD18 | Trước mắt chỉ có hình. Mic vẫn đi qua cuộc gọi voice như cũ | Âm thanh máy cần chụp riêng và phải loại chính app mình để không vọng |
+
+Đối tượng cầu nối `AndroidScreen` (WebMessageListener, đúng origin server, chỉ main frame). Tin là chuỗi JSON; `id` = `<người xem>:<gen>` do trang đặt; id lạ bị bỏ qua. Bảng tin nhắn: xem [bản tiếng Anh](../ANDROID.md#live-from-the-phone-native).
+
+`limits` = `{maxBitrate, maxFps, scaleDownBy, active}`. `candidate` = `{candidate, sdpMid, sdpMLineIndex}`. Việc chụp và mọi peer kết thúc khi trang tải lại, cuộc gọi kết thúc, người dùng dừng chia sẻ, hoặc thoát app.
+
+**Riêng tư:** mọi thứ trên màn hình đều được gửi đi, kể cả thông báo và chữ đang gõ. Hộp thoại nói rõ điều này trước khi bắt đầu.
+
+Chi tiết giao thức chốt lúc làm:
+- Tin có dạng `{"type": ..., ...}`, field phẳng; `limits` và `candidate` nằm lồng bên trong. Ngoài cuộc gọi chỉ trả lời `hello`. Giá trị ngoài khoảng thì bỏ cả tin.
+- `capture-stop` không được trả lời khi chẳng chụp gì. `capture-quality` luôn được trả lời bằng `capture-size`.
+- `peer-error.op` là loại tin; lỗi ở open, offer hay answer thì trang dựng lại peer đó.
+- Limits không mang mode: native lấy "giữ độ nét" hay "giữ fps" từ mode lúc chụp.
+- Tắt màn hình là dừng chia sẻ, nên màn hình khoá không bao giờ bị gửi đi.
+- Tạm dừng khi ẩn (AD12) áp dụng cả với người xem trên máy tính khi cửa sổ bị thu nhỏ hoặc che kín.
+
+## Đường âm thanh cho tai nghe (AD19–AD22)
+
+Tai nghe Bluetooth Classic không thể vừa phát chất lượng cao (A2DP) vừa dùng mic của nó (SCO: mono, chất lượng thấp). Nên người dùng chọn đường.
+
+| # | Quyết định | Vì sao |
+|---|---|---|
+| AD19 | Đường = cặp đầu ra + mic: `auto`, `headset-phone-mic`, `headset`, `speaker`, `earpiece`. Chỉ bật đường đang làm được | Android không cho ghép mọi cặp |
+| AD20 | `auto`: BLE Audio hoặc tai nghe dây/USB có mic → `headset`; Bluetooth Classic hoặc tai nghe không mic → `headset-phone-mic`; không có gì → `speaker`. Tai nghe cắm sau cùng thắng; rút ra thì quay lại. Lựa chọn lưu trên máy, áp dụng khi thiết bị có mặt. Đang chọn `speaker`/`earpiece` mà cắm tai nghe thì dùng tai nghe tới khi rút hoặc chọn lại | Mặc định nghe hay và không vọng |
+| AD21 | Đường có thể ép khử echo: **tắt** cho `headset-phone-mic` trên Bluetooth (khử echo phần cứng của WebView đẩy máy sang chế độ đàm thoại, mất A2DP); **bật** cho `headset` trên Bluetooth Classic, cho `earpiece`, và cho `speaker` khi đang cắm tai nghe (chỉ tiếng kiểu đàm thoại mới ra đó). Trang có ghi rõ | WebView sở hữu bộ thu và phát, ta chỉ lái được qua constraints |
+| AD22 | Cầu nối `AndroidAudio`; app đặt lại đường mỗi khi mic mở/đóng, thiết bị đổi, và mỗi giây | WebView cũng đặt mode và thiết bị đàm thoại, trong cùng process |
+
+| Trường hợp | Xử lý |
+|---|---|
+| SCO không thông sau 5 s, hoặc tai nghe cắt | Lùi về `headset-phone-mic` (hoặc `speaker`), `reason: sco-failed`; chọn lại `headset` hoặc kết nối lại để thử |
+| Cuộc gọi điện thoại (IN_CALL / đổ chuông) | Không đụng gì; xong thì đặt lại |
+| App khác đổi mode hoặc thiết bị | Đặt lại; Android ưu tiên app đang giữ mode |
+| Tai nghe dây/USB **có** mic | `headset-phone-mic` không dùng được: Android chọn mic tai nghe, app không sở hữu bộ thu |
+| Hết cuộc gọi | Bỏ thiết bị đàm thoại, dừng SCO, trả lại mode và nút âm lượng |
+| Nút âm lượng | Theo đúng luồng đang phát (media hoặc cuộc gọi) |
+| Nút trên thông báo | Tai nghe ↔ loa ngoài; không có tai nghe thì loa ngoài ↔ loa thoại |
+| APK cũ hoặc trình duyệt | Không có cầu nối, trang giữ nguyên |
+
+Cầu nối `AndroidAudio` (cùng ranh giới với `AndroidScreen`): trang → `{type:"get"}`, `{type:"route", id}`; native → `{type:"state", selected, active, routes:[{id, available, device?, why?}], sco:"off|connecting|on|failed", aec:"keep|on|off", mic:"default|speakerphone", reason?, diag}` mỗi khi đổi. Khi `mic:"speakerphone"`, trang mở mic bằng thiết bị "Speakerphone" của WebView để WebView không tự bật SCO. Có cầu nối thì bỏ qua hai ô chọn thiết bị của trình duyệt. Không xin quyền mới.
+
+Đọc trong source Chromium (nhánh main; WebView trên máy có thể khác): mở mic là chọn thiết bị đàm thoại trên mọi bản Android (mặc định: dây, USB, Bluetooth, loa); `MODE_IN_COMMUNICATION` và preset voice-communication chỉ dùng khi xin khử echo phần cứng; `echoCancellation:false` bỏ nó; trước Android 12, WebView chỉ bật SCO khi có quyền `BLUETOOTH`, app không xin.
+
+**Chưa kiểm chứng** (máy ảo không có Bluetooth, loa thoại, tai nghe): chuyển A2DP/SCO thật và chất lượng tiếng, broadcast trạng thái SCO và hạn 5 s, ép AEC trên máy có khử echo phần cứng, tiếng đang phát có đổi theo đường mà không cần vào lại hay không, BLE Audio, dây/USB, hai tai nghe, cuộc gọi điện thoại, Android 8–11.
+
+### Checklist trên máy thật
+Mở nút đường âm thanh ở bảng voice → Thông tin chẩn đoán → Sao chép.
+
+1. Tai nghe Bluetooth, Tự động: tiếng đầy đủ, người kia nghe được. Kỳ vọng `active: headset-phone-mic`, `mode: 0`, `recording: device=MIC`, `sco: off`.
+2. Chọn "mic tai nghe": tiếng kém đi, dùng mic tai nghe. Kỳ vọng `sco: on`, `mode: 3`, `communicationDevice: BT_SCO`.
+3. Chọn lại mic điện thoại: tiếng hay trở lại (nếu không, rời kênh vào lại và báo lại).
+4. Tắt tai nghe rồi bật: ra loa, rồi về tai nghe.
+5. Dùng app khác một phút: hai bên vẫn nghe nhau.
+6. Nhận một cuộc gọi điện thoại rồi cúp: đường cũ trở lại.

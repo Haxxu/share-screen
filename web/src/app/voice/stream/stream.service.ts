@@ -8,21 +8,25 @@ import {
   ContentMode,
   FRAMERATES,
   RESOLUTIONS,
+  QualityPreset,
   Resolution,
-  applyEncodingLimits,
   detectAudioSource,
   displayMediaOptions,
   isOwnAudioRestricted,
-  preferCodec,
   presetOf,
   supportedCodecChoices,
   videoConstraints,
 } from '../../webrtc/capture';
 import { ServerMessage, SignalCandidate, SignalDescription, SignalingService } from '../../webrtc/signaling.service';
-import { ReceiverSample, ReceiverStats, SenderStats, StatsSample, readReceiverStats, readSenderStats } from '../../webrtc/stats';
+import { ReceiverSample, ReceiverStats, SenderStats, readReceiverStats } from '../../webrtc/stats';
 import { PeerLink, describeTrack, stopStream } from '../../webrtc/webrtc';
 import { MAX_STREAM_WATCHERS, STREAM_PC_PREFIX, streamPc } from '../voice-protocol';
 import { VoiceService } from '../voice.service';
+import { AndroidScreen, NativeEvent } from './android-screen';
+import { NativeOutgoingPeer } from './native-peer';
+import { BrowserOutgoingPeer, OutgoingEvents, OutgoingPeer } from './outgoing-peer';
+import { FULL_VIEW, SendLimits, SourceInfo, ViewRequest, isLimited, sendLimits } from './view-limits';
+import { WATCH_QUALITY_KEY, WatchQuality, initialWatchQuality, isPhone, limitsOfQuality, networkInfo } from './watch-quality';
 
 // Dùng CHUNG khoá lưu với trang /share: chọn 1440p60 ở đâu thì chỗ kia cũng nhớ.
 const RES_KEY = 'shareResolution';
@@ -42,6 +46,20 @@ const MAX_WATCH_RETRIES = 2;
 const STATS_MS = 1_000;
 /** Giới hạn bộ đệm candidate đến sớm hơn offer (an toàn bộ nhớ). */
 const MAX_EARLY_CANDIDATES = 64;
+/** AD12: trang ẩn chừng này mới xin tạm ngừng hình (chuyển app chớp nhoáng thì thôi). */
+const HIDDEN_PAUSE_MS = 3_000;
+/** Người dùng ngồi ở hộp thoại hệ thống lâu hơn chừng này thì coi như bỏ. */
+const CAPTURE_START_TIMEOUT_MS = 120_000;
+const PHONE_QUALITY_KEY = 'phoneShareQuality';
+
+/** AD17: cạnh ngắn × fps khi phát từ điện thoại. */
+export const PHONE_QUALITIES = [
+  { id: '720p30', shortSide: 720, fps: 30 },
+  { id: '1080p30', shortSide: 1080, fps: 30 },
+  { id: '1080p60', shortSide: 1080, fps: 60 },
+] as const;
+export type PhoneQuality = (typeof PHONE_QUALITIES)[number];
+export type NativeState = 'idle' | 'starting' | 'live';
 
 export type WatcherState = 'connecting' | 'connected' | 'reconnecting' | 'failed';
 export type WatchState = 'idle' | 'connecting' | 'connected' | 'reconnecting';
@@ -53,11 +71,10 @@ export interface WatcherInfo {
 
 /** Một kết nối sendonly tới MỘT người xem (phía người phát). */
 interface OutPeer {
-  link: PeerLink;
+  peer: OutgoingPeer;
   restarts: number;
   rebuilds: number;
   disconnectTimer?: ReturnType<typeof setTimeout>;
-  sample?: StatsSample;
 }
 
 /**
@@ -77,8 +94,23 @@ export class StreamService {
   private readonly voice = inject(VoiceService);
   private readonly auth = inject(AuthService);
   private readonly i = inject(I18n);
+  private readonly native = inject(AndroidScreen);
 
   // ===================== Phía người phát =====================
+
+  /** App Android quay được màn hình: nút Go Live dùng đường native thay cho getDisplayMedia. */
+  readonly nativeAvailable = this.native.available;
+  readonly nativeState = signal<NativeState>('idle');
+  /** Kích thước/fps thật app đang quay (đổi khi xoay máy). */
+  readonly nativeInfo = signal<{ width: number; height: number; fps: number } | null>(null);
+  readonly nativeError = signal('');
+  readonly phoneQuality = signal<PhoneQuality>(PHONE_QUALITIES.find((q) => q.id === localStorage.getItem(PHONE_QUALITY_KEY)) ?? PHONE_QUALITIES[0]);
+  /** Người xem đang tạm dừng hình (trang của họ ẩn). */
+  readonly pausedWatchers = signal<ReadonlySet<string>>(new Set());
+  /** Chất lượng mỗi người xem xin lần cuối. */
+  private readonly views = new Map<string, ViewRequest>();
+  private sourceKey = '';
+  private captureTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Hộp thoại Go Live đang mở (mở bằng nút 🖥 trong VoiceConnectedPanel). */
   readonly dialogOpen = signal(false);
@@ -123,6 +155,11 @@ export class StreamService {
    * vẫn đúng bằng số đó (đổi = có người rời, thử lại được) → không kẹt vĩnh viễn nếu danh sách đã cũ.
    */
   private readonly fullFlags = signal<Record<string, number>>({});
+  /** AD11: chất lượng mình xin khi xem. */
+  readonly watchQuality = signal<WatchQuality>(initialWatchQuality());
+  private viewPaused = false;
+  private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  private streamerWasConnected = true;
 
   private readonly out = new Map<string, OutPeer>();
   private readonly lastGen = new Map<string, number>();
@@ -137,13 +174,19 @@ export class StreamService {
     this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => this.onMessage(m));
 
     // Mất signaling rồi nối lại: server có thể đã quên stream của mình → báo lại (voice-stream-start idempotent).
-    // Người xem thì chỉ xin lại khi video đang không chạy (peer đang chạy tốt thì giữ nguyên).
+    // Người xem cũng luôn xin lại, kể cả khi video đang chạy tốt: server vừa restart đã quên lượt xem, mà không nhớ thì
+    // "ngừng xem" và chất lượng (ẩn trang, Data saver) không tới được người phát. Server còn nhớ thì lời xin bị bỏ qua.
     this.signaling.opened$.pipe(takeUntilDestroyed()).subscribe(({ reconnect }) => {
       if (!reconnect || !this.voice.channelId()) return;
       if (this.live()) this.signaling.send({ type: 'voice-stream-start' });
       const w = this.watching();
-      if (w && this.watchState() !== 'connected') this.signaling.send({ type: 'voice-stream-watch', streamer: w });
+      if (!w) return;
+      this.sendWatch(w);
+      // Lời xin trùng không mang view tới người phát: nhắc lại riêng (tin đổi trong lúc mất mạng đã rơi mất).
+      if (this.watchState() === 'connected') this.sendView();
     });
+
+    this.native.events$.pipe(takeUntilDestroyed()).subscribe((e) => this.onNative(e));
 
     // Rời kênh / chuyển kênh / bị thay tab: dọn mọi thứ. KHÔNG gửi voice-stream-stop (server đã tự kết thúc stream khi mình rời).
     effect(() => {
@@ -161,17 +204,36 @@ export class StreamService {
       const ch = this.voice.currentChannel();
       if (!target || !ch) return;
       const m = ch.members.find((x) => x.username === target);
-      if (!m || m.live === false) untracked(() => this.endWatch());
+      if (!m || m.live === false) return untracked(() => this.endWatch());
+      // Server không lưu view: người phát rớt signaling thì lỡ tin của mình (vd: "xem tiếp") → gửi lại khi họ về.
+      if (m.connected && !this.streamerWasConnected) untracked(() => this.sendView());
+      this.streamerWasConnected = m.connected;
     });
 
+    document.addEventListener('visibilitychange', this.onVisibility);
+    document.addEventListener('leavepictureinpicture', this.onVisibility, true);
+    const net = networkInfo();
+    const onNetwork = () => this.sendView();
+    net?.addEventListener('change', onNetwork);
+    // Tải lại / rời trang: dừng quay ngay (app cũng tự dừng khi trang tải lại).
+    const onPageHide = () => this.stopNative();
+    window.addEventListener('pagehide', onPageHide);
+
     const timer = setInterval(() => {
-      // Chỉ vẽ UI: bỏ qua khi tab ẩn, hoặc khi không phát/không xem/không chụp gì (ngoài kênh).
+      // Cửa sổ đang chụp đổi cỡ thì không có sự kiện nào: tính lại scaleDownBy (kể cả khi tab ẩn).
+      if (this.out.size) this.refreshSource();
+      // Phần còn lại chỉ vẽ UI: bỏ qua khi tab ẩn, hoặc khi không phát/không xem/không chụp gì (ngoài kênh).
       if (document.hidden || (!this.capture() && !this.out.size && !this.inLink && !this.inStats())) return;
       this.refreshSurface();
       void this.pollStats();
     }, STATS_MS);
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      clearTimeout(this.hiddenTimer);
+      document.removeEventListener('visibilitychange', this.onVisibility);
+      document.removeEventListener('leavepictureinpicture', this.onVisibility, true);
+      net?.removeEventListener('change', onNetwork);
+      window.removeEventListener('pagehide', onPageHide);
       this.teardown(false);
     });
   }
@@ -182,7 +244,9 @@ export class StreamService {
   openDialog(): void {
     if (this.live() || !this.voice.channelId()) return;
     this.dialogOpen.set(true);
-    void this.pickScreen();
+    this.nativeError.set('');
+    // Điện thoại: chọn chất lượng và đọc cảnh báo trước, hộp thoại hệ thống chỉ hiện khi bấm Bắt đầu.
+    if (!this.nativeAvailable()) void this.pickScreen();
   }
 
   /** Bước 1: chọn màn hình/cửa sổ/tab + preview, CHƯA gửi cho ai. Gọi lại để chọn nguồn khác. */
@@ -229,6 +293,7 @@ export class StreamService {
   cancelCapture(): void {
     this.dialogOpen.set(false);
     if (this.live()) return;
+    this.stopNative();
     stopStream(this.capture());
     this.capture.set(null);
     this.trackInfo.set([]);
@@ -244,11 +309,139 @@ export class StreamService {
     this.signaling.send({ type: 'voice-stream-start' });
   }
 
+  // ------------------------------------------------------------------ Go Live từ điện thoại (native)
+
+  /** Nút Bắt đầu: app hiện hộp thoại quay màn hình của hệ thống; trả lời bằng capture-started / capture-stopped. */
+  startNative(): void {
+    if (!this.nativeAvailable() || this.live() || this.nativeState() !== 'idle' || !this.voice.channelId()) return;
+    this.nativeError.set('');
+    this.nativeState.set('starting');
+    const q = this.phoneQuality();
+    this.native.send({ type: 'capture-start', shortSide: q.shortSide, fps: q.fps, mode: this.mode() });
+    this.captureTimer = setTimeout(() => {
+      this.stopNative();
+      this.nativeError.set(this.i.t('stream.phone.error'));
+    }, CAPTURE_START_TIMEOUT_MS);
+  }
+
+  choosePhoneQuality(q: PhoneQuality): void {
+    this.phoneQuality.set(q);
+    localStorage.setItem(PHONE_QUALITY_KEY, q.id);
+    this.applyPhoneQuality();
+  }
+
+  private applyPhoneQuality(): void {
+    if (this.nativeState() !== 'live') return;
+    const q = this.phoneQuality();
+    this.native.send({ type: 'capture-quality', shortSide: q.shortSide, fps: q.fps, mode: this.mode() });
+    this.nativeInfo.update((n) => n && { ...n, fps: q.fps });
+    this.applyAllLimits();
+  }
+
+  /** Huỷ lúc đang chờ, hoặc dừng quay: luôn an toàn khi gọi lại. */
+  private stopNative(): void {
+    clearTimeout(this.captureTimer);
+    if (this.nativeState() === 'idle') return;
+    this.nativeState.set('idle');
+    this.nativeInfo.set(null);
+    this.native.send({ type: 'capture-stop' });
+  }
+
+  private onNative(e: NativeEvent): void {
+    switch (e.type) {
+      case 'capture-started': {
+        const state = this.nativeState();
+        // Đã huỷ / đã rời kênh trong lúc hộp thoại mở: tắt ngay, không để quay mà trang không biết.
+        if (state === 'idle') return this.native.send({ type: 'capture-stop' });
+        clearTimeout(this.captureTimer);
+        this.nativeInfo.set({ width: e.width, height: e.height, fps: e.fps });
+        if (state === 'live') return this.applyAllLimits();
+        this.nativeState.set('live');
+        this.live.set(true);
+        this.dialogOpen.set(false);
+        this.signaling.send({ type: 'voice-stream-start' });
+        break;
+      }
+      case 'capture-size':
+        this.nativeInfo.update((n) => n && { ...n, width: e.width, height: e.height });
+        this.applyAllLimits();
+        break;
+      case 'capture-stopped': {
+        const state = this.nativeState();
+        if (state === 'idle') return;
+        clearTimeout(this.captureTimer);
+        this.nativeState.set('idle'); // app đã dừng: không gửi capture-stop ngược lại
+        this.nativeInfo.set(null);
+        if (state === 'starting') {
+          if (e.reason === 'user') this.dialogOpen.set(false);
+          else this.nativeError.set(this.i.t(e.reason === 'denied' ? 'stream.phone.denied' : 'stream.phone.error'));
+          return;
+        }
+        this.stop(true);
+        if (e.reason !== 'user') this.voice.notice.set({ kind: 'warn', text: this.i.t('stream.phone.stopped') });
+        break;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ giới hạn theo người xem (AD10)
+
+  private activePreset(): QualityPreset {
+    const n = this.nativeInfo();
+    return n ? presetOf({ id: 'phone', width: n.width, height: n.height }, n.fps) : this.preset();
+  }
+
+  /** Kích thước THẬT đang chụp (không phải preset: màn hình nhỏ hơn preset thì giữ nguyên). */
+  private sourceInfo(): SourceInfo {
+    const p = this.activePreset();
+    const s = this.capture()?.getVideoTracks()[0]?.getSettings();
+    return { width: s?.width || p.width, height: s?.height || p.height, fps: p.fps, maxBitrate: p.maxBitrate };
+  }
+
+  private limitsFor(watcher: string): SendLimits {
+    return sendLimits(this.sourceInfo(), this.views.get(watcher) ?? FULL_VIEW);
+  }
+
+  private applyLimits(watcher: string): void {
+    const e = this.out.get(watcher);
+    if (!e) return;
+    e.peer.setLimits(this.limitsFor(watcher), this.activePreset(), this.mode()).catch((err) => console.warn('đặt giới hạn stream lỗi', err));
+  }
+
+  private applyAllLimits(): void {
+    for (const w of this.out.keys()) this.applyLimits(w);
+  }
+
+  private refreshSource(): void {
+    const s = this.sourceInfo();
+    const key = `${s.width}x${s.height}@${s.fps}`;
+    if (key === this.sourceKey) return;
+    this.sourceKey = key;
+    this.applyAllLimits();
+  }
+
+  private setView(watcher: string, view: ViewRequest): void {
+    this.views.set(watcher, view);
+    this.publishPaused();
+  }
+
+  private forgetView(watcher: string): void {
+    this.views.delete(watcher);
+    this.publishPaused();
+  }
+
+  private publishPaused(): void {
+    this.pausedWatchers.set(new Set([...this.views].filter(([, v]) => v.paused).map(([w]) => w)));
+  }
+
   /** Dừng phát: tắt capture (thanh của Chrome biến mất), đóng mọi peer, báo server. */
   stop(notify = true): void {
     const wasLive = this.live();
     for (const w of [...this.out.keys()]) this.closeOut(w);
     this.lastGen.clear();
+    this.views.clear();
+    this.publishPaused();
+    this.stopNative();
     stopStream(this.capture());
     this.capture.set(null);
     this.trackInfo.set([]);
@@ -302,6 +495,7 @@ export class StreamService {
   async chooseMode(mode: ContentMode): Promise<void> {
     this.mode.set(mode);
     localStorage.setItem(MODE_KEY, mode);
+    this.applyPhoneQuality();
     await this.applyQuality();
   }
 
@@ -317,7 +511,7 @@ export class StreamService {
       video.contentHint = this.mode();
       await video.applyConstraints(videoConstraints(this.preset()));
       this.trackInfo.set(this.capture()!.getTracks().map(describeTrack));
-      for (const p of this.out.values()) await applyEncodingLimits(p.link.pc, this.preset(), this.mode());
+      this.applyAllLimits();
     } catch (e) {
       this.captureError.set(this.i.t('share.qualityError', { e: e instanceof Error ? e.message : String(e) }));
     }
@@ -337,31 +531,64 @@ export class StreamService {
   private async offerTo(watcher: string, rebuilds = 0): Promise<void> {
     const stream = this.capture();
     const me = this.auth.user();
-    if (!stream || !this.live() || !me) return;
+    const phone = this.nativeState() === 'live';
+    if ((!stream && !phone) || !this.live() || !me) return;
     // Luôn đóng peer cũ TRƯỚC khi tạo mới: không bao giờ để hai peer cho cùng một người xem.
     this.closeOut(watcher, false);
     const gen = (this.lastGen.get(watcher) ?? 0) + 1;
     this.lastGen.set(watcher, gen);
-    const link = new PeerLink(this.voice.iceServers, gen);
-    const entry: OutPeer = { link, restarts: 0, rebuilds };
+    const pc = streamPc(me);
+    let entry: OutPeer | undefined;
+    const current = () => !!entry && this.out.get(watcher) === entry;
+    const events: OutgoingEvents = {
+      // Trickle ICE; bỏ candidate của peer đã bị thay.
+      candidate: (c) => {
+        if (current()) this.signaling.send({ type: 'ice-candidate', to: watcher, data: { ...c, gen, pc } });
+      },
+      stateChange: () => {
+        if (current()) void this.onOutState(watcher, entry!);
+      },
+      failed: () => {
+        if (current()) void this.rebuild(watcher, entry!);
+      },
+    };
+    const view = this.views.get(watcher) ?? FULL_VIEW;
+    // AD13: điện thoại giải mã H.264 bằng phần cứng.
+    const codec: CodecChoice = view.mobile && this.codec() === 'auto' && this.codecChoices.includes('H264') ? 'H264' : this.codec();
+    const limits = this.limitsFor(watcher);
+    const peer: OutgoingPeer = phone
+      ? new NativeOutgoingPeer(this.native, watcher, gen, this.voice.iceServers, view.mobile ? 'H264' : 'auto', limits, events)
+      : new BrowserOutgoingPeer(this.voice.iceServers, gen, stream!, codec, isLimited(view) || view.paused ? limits : null, events);
+    entry = { peer, restarts: 0, rebuilds };
     this.out.set(watcher, entry);
     this.setWatcherState(watcher, 'connecting');
-    const pc = streamPc(me);
+    await this.sendOffer(watcher, entry, false);
+  }
 
-    link.pc.addEventListener('icecandidate', (e) => {
-      // Trickle ICE; bỏ candidate của peer đã bị thay.
-      if (e.candidate && this.out.get(watcher) === entry) {
-        this.signaling.send({ type: 'ice-candidate', to: watcher, data: { ...e.candidate.toJSON(), gen, pc } });
-      }
-    });
-    link.pc.addEventListener('connectionstatechange', () => void this.onOutState(watcher, entry));
+  private async sendOffer(watcher: string, entry: OutPeer, iceRestart: boolean): Promise<void> {
+    try {
+      const sdp = await entry.peer.offer(iceRestart);
+      const me = this.auth.user();
+      if (this.out.get(watcher) !== entry || !me) return; // trong lúc chờ đã bị đóng/thay
+      const data = { type: 'offer', sdp, gen: entry.peer.gen, pc: streamPc(me), ...(iceRestart ? { iceRestart: true } : {}) };
+      this.signaling.send({ type: 'offer', to: watcher, data });
+    } catch (e) {
+      if (this.out.get(watcher) !== entry) return;
+      console.warn('offer stream lỗi', e);
+      // ICE restart lỗi thì vòng heal tự thử lại; offer đầu lỗi thì dựng peer khác.
+      if (!iceRestart) await this.rebuild(watcher, entry);
+    }
+  }
 
-    // sendonly: người xem không gửi gì lại; tránh m-line sendrecv thừa của addTrack.
-    for (const track of stream.getTracks()) link.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
-    preferCodec(link.pc, this.codec());
-    await link.pc.setLocalDescription();
-    if (this.out.get(watcher) !== entry) return; // trong lúc chờ đã bị đóng/thay
-    this.signaling.send({ type: 'offer', to: watcher, data: { ...link.pc.localDescription!.toJSON(), gen, pc } });
+  /** Peer mới gen+1 (có giới hạn số lần liên tiếp); hết lượt thì báo lỗi. */
+  private async rebuild(watcher: string, entry: OutPeer): Promise<void> {
+    if (this.out.get(watcher) !== entry) return;
+    if (entry.rebuilds >= MAX_REBUILDS) {
+      this.closeOut(watcher, false);
+      this.setWatcherState(watcher, 'failed');
+      return;
+    }
+    await this.offerTo(watcher, entry.rebuilds + 1);
   }
 
   /**
@@ -372,7 +599,7 @@ export class StreamService {
   private async onOutState(watcher: string, entry: OutPeer): Promise<void> {
     if (this.out.get(watcher) !== entry) return;
     clearTimeout(entry.disconnectTimer);
-    const state = entry.link.pc.connectionState;
+    const state = entry.peer.connectionState;
     if (state === 'connected') {
       entry.restarts = 0;
       entry.rebuilds = 0;
@@ -387,40 +614,26 @@ export class StreamService {
   }
 
   private async heal(watcher: string, entry: OutPeer): Promise<void> {
-    if (this.out.get(watcher) !== entry || entry.link.pc.connectionState === 'connected') return;
+    if (this.out.get(watcher) !== entry || entry.peer.connectionState === 'connected') return;
     if (entry.restarts < MAX_ICE_RESTARTS) {
-      if (entry.link.pc.signalingState === 'stable') {
+      if (entry.peer.signalingState === 'stable') {
         entry.restarts++;
-        const pc = entry.link.pc;
-        pc.restartIce(); // offer kế tiếp có ufrag/pwd mới → hai bên thu thập lại đường đi
-        await pc.setLocalDescription();
-        const me = this.auth.user();
-        if (this.out.get(watcher) === entry && me) {
-          this.signaling.send({
-            type: 'offer',
-            to: watcher,
-            data: { ...pc.localDescription!.toJSON(), gen: entry.link.gen, pc: streamPc(me), iceRestart: true },
-          });
-        }
+        await this.sendOffer(watcher, entry, true);
+        if (this.out.get(watcher) !== entry) return;
       }
       // Chưa nối lại thì thử tiếp sau một nhịp (cuối cùng hết lượt → dựng lại).
       clearTimeout(entry.disconnectTimer);
       entry.disconnectTimer = setTimeout(() => void this.heal(watcher, entry), DISCONNECT_GRACE_MS);
       return;
     }
-    if (entry.rebuilds >= MAX_REBUILDS) {
-      this.closeOut(watcher, false);
-      this.setWatcherState(watcher, 'failed');
-      return;
-    }
-    await this.offerTo(watcher, entry.rebuilds + 1);
+    await this.rebuild(watcher, entry);
   }
 
   private closeOut(watcher: string, forget = true): void {
     const e = this.out.get(watcher);
     if (!e) return;
     clearTimeout(e.disconnectTimer);
-    e.link.close();
+    e.peer.close();
     this.out.delete(watcher);
     if (forget) {
       this.watcherInfo.update((l) => l.filter((w) => w.name !== watcher));
@@ -445,8 +658,44 @@ export class StreamService {
     this.watching.set(streamer);
     this.watchState.set('connecting');
     this.watchRetries = 0;
-    this.signaling.send({ type: 'voice-stream-watch', streamer });
+    this.streamerWasConnected = true;
+    this.sendWatch(streamer);
     this.armWatchTimer();
+  }
+
+  setWatchQuality(q: WatchQuality): void {
+    this.watchQuality.set(q);
+    localStorage.setItem(WATCH_QUALITY_KEY, q);
+    this.sendView();
+  }
+
+  private viewRequest(): ViewRequest {
+    const limits = limitsOfQuality(this.watchQuality(), networkInfo()?.type === 'cellular');
+    return { ...limits, paused: this.viewPaused, mobile: isPhone() };
+  }
+
+  private sendWatch(streamer: string): void {
+    this.signaling.send({ type: 'voice-stream-watch', streamer, view: this.viewRequest() });
+  }
+
+  private sendView(): void {
+    const streamer = this.watching();
+    if (streamer) this.signaling.send({ type: 'voice-stream-view', streamer, view: this.viewRequest() });
+  }
+
+  /** AD12: trang ẩn (không trong PiP) 3 s → xin ngừng hình; hiện lại → xin ngay. Tiếng không bị đụng tới. */
+  private readonly onVisibility = (): void => {
+    clearTimeout(this.hiddenTimer);
+    if (!document.hidden) return this.setViewPaused(false);
+    this.hiddenTimer = setTimeout(() => {
+      if (document.hidden && !document.pictureInPictureElement) this.setViewPaused(true);
+    }, HIDDEN_PAUSE_MS);
+  };
+
+  private setViewPaused(paused: boolean): void {
+    if (this.viewPaused === paused) return;
+    this.viewPaused = paused;
+    this.sendView();
   }
 
   /** Bấm "Ngừng xem": quay về lưới. */
@@ -478,7 +727,7 @@ export class StreamService {
         this.watchRetries++;
         this.closeIn();
         this.signaling.send({ type: 'voice-stream-unwatch', streamer: s });
-        this.signaling.send({ type: 'voice-stream-watch', streamer: s });
+        this.sendWatch(s);
         this.armWatchTimer();
       } else {
         this.voice.notice.set({ kind: 'warn', text: this.i.t('stream.err.lost', { name: this.voice.nameOf(s) }) });
@@ -519,6 +768,7 @@ export class StreamService {
     });
     link.pc.addEventListener('connectionstatechange', () => this.onInState(link));
     await this.answerOn(from, link, d);
+    if (this.inLink === link) this.sendView(); // server không lưu view: nhắc lại cho mỗi kết nối mới
     // Candidate của người phát có thể tới TRƯỚC offer: đã giữ lại theo gen, áp dụng bây giờ.
     for (const [g, list] of [...this.early]) {
       if (g === link.gen) for (const c of list) await link.addIceCandidate(c).catch((err) => console.warn('addIceCandidate', err));
@@ -568,9 +818,17 @@ export class StreamService {
   private onMessage(m: ServerMessage): void {
     switch (m.type) {
       case 'voice-stream-watcher-joined':
-        if (this.live()) void this.offerTo(m.username).catch((e) => console.warn('offer stream lỗi', e));
+        if (!this.live()) break;
+        this.setView(m.username, m.view ?? FULL_VIEW); // client cũ không gửi view = chất lượng gốc
+        void this.offerTo(m.username).catch((e) => console.warn('offer stream lỗi', e));
+        break;
+      case 'voice-stream-watcher-view':
+        if (!this.live() || !this.views.has(m.username)) break;
+        this.setView(m.username, m.view);
+        this.applyLimits(m.username);
         break;
       case 'voice-stream-watcher-left':
+        this.forgetView(m.username);
         this.closeOut(m.username);
         break;
       case 'voice-stream-ended':
@@ -591,7 +849,7 @@ export class StreamService {
         if (!s) break;
         if (s === this.auth.user()) {
           const e = this.out.get(m.from);
-          if (e && e.link.gen === m.data.gen) void e.link.addIceCandidate(m.data).catch((err) => console.warn('addIceCandidate', err));
+          if (e && e.peer.gen === m.data.gen) void e.peer.addCandidate(m.data).catch((err) => console.warn('addIceCandidate', err));
         } else {
           void this.onCandidate(m.from, m.data);
         }
@@ -611,10 +869,10 @@ export class StreamService {
   private async onAnswer(from: string, d: SignalDescription): Promise<void> {
     const e = this.out.get(from);
     // gen khác = answer của peer CŨ đã bỏ → không áp nhầm vào peer mới (chữ Đúp).
-    if (!e || e.link.gen !== d.gen || e.link.pc.signalingState !== 'have-local-offer') return;
+    if (!e || e.peer.gen !== d.gen || e.peer.signalingState !== 'have-local-offer' || !d.sdp) return;
     try {
-      await e.link.setRemoteDescription({ type: d.type, sdp: d.sdp });
-      await applyEncodingLimits(e.link.pc, this.preset(), this.mode());
+      await e.peer.answer(d.sdp);
+      this.applyLimits(from);
     } catch (err) {
       console.warn('áp answer stream lỗi', err);
     }
@@ -654,11 +912,8 @@ export class StreamService {
     if (this.out.size) {
       const next: Record<string, SenderStats> = {};
       for (const [w, e] of this.out) {
-        if (e.link.pc.connectionState !== 'connected') continue;
-        const r = await readSenderStats(e.link.pc, e.sample).catch(() => null);
-        if (!r) continue;
-        e.sample = r.sample;
-        next[w] = r.stats;
+        const stats = await e.peer.stats().catch(() => null);
+        if (stats) next[w] = stats;
       }
       this.outStats.set(next);
     }
@@ -676,7 +931,7 @@ export class StreamService {
 
   /** Dọn hết (rời kênh, đóng tab). notify=false: server đã/sẽ tự biết, khỏi gửi tin. */
   private teardown(notify: boolean): void {
-    if (this.live() || this.capture() || this.out.size) this.stop(notify);
+    if (this.live() || this.capture() || this.out.size || this.nativeState() !== 'idle') this.stop(notify);
     this.dialogOpen.set(false);
     if (this.watching()) {
       if (notify) this.signaling.send({ type: 'voice-stream-unwatch', streamer: this.watching() });

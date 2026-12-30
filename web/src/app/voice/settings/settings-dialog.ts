@@ -5,6 +5,8 @@ import { stopStream } from '../../webrtc/webrtc';
 import { Icon } from '../icon/icon';
 import { LogoutService } from '../logout.service';
 import { AudioSettingsService } from '../audio-settings.service';
+import { AndroidAudio } from '../route/android-audio.service';
+import { RouteList } from '../route/route-list';
 
 type Tab = 'voice' | 'account';
 
@@ -14,7 +16,7 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 /** Modal đơn giản: Esc hoặc bấm nền tối để đóng (chưa cần focus trap). */
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Icon],
+  imports: [Icon, RouteList],
   host: { class: 'font-sans' },
   template: `
     <div class="fixed inset-0 z-100 flex animate-fade-in items-center justify-center bg-black/70 phone:items-end" (click)="close()">
@@ -31,24 +33,30 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
               <p class="m-0 text-[13px] text-muted">{{ i.t('settings.noLabels') }}</p>
               <button class="btn" (click)="allowMic()">{{ i.t('settings.allowMic') }}</button>
             }
-            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.input') }}
-              <select class="field" (change)="setInput($any($event.target).value)">
-                <option value="" [selected]="!inputSelected()">{{ i.t('settings.default') }}</option>
-                @for (d of inputs(); track d.deviceId) {
-                  <option [value]="d.deviceId" [selected]="d.deviceId === s().inputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
-                }
-              </select>
-            </label>
-            <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.output') }}
-              <select class="field" [disabled]="!sinkOk" (change)="cfg.update({ outputDeviceId: $any($event.target).value })">
-                <option value="" [selected]="!outputSelected()">{{ i.t('settings.default') }}</option>
-                @for (d of outputs(); track d.deviceId) {
-                  <option [value]="d.deviceId" [selected]="d.deviceId === s().outputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
-                }
-              </select>
-            </label>
-            @if (!sinkOk) {
-              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.sinkUnsupported') }}</p>
+            @if (app.state()) {
+              <!-- App Android: chọn đường âm thanh thay cho hai ô thiết bị của trình duyệt. -->
+              <h3 class="caps m-0 text-soft">{{ i.t('route.title') }}</h3>
+              <app-route-list />
+            } @else {
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.input') }}
+                <select class="field" (change)="setInput($any($event.target).value)">
+                  <option value="" [selected]="!inputSelected()">{{ i.t('settings.default') }}</option>
+                  @for (d of inputs(); track d.deviceId) {
+                    <option [value]="d.deviceId" [selected]="d.deviceId === s().inputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
+                  }
+                </select>
+              </label>
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.output') }}
+                <select class="field" [disabled]="!sinkOk" (change)="cfg.update({ outputDeviceId: $any($event.target).value })">
+                  <option value="" [selected]="!outputSelected()">{{ i.t('settings.default') }}</option>
+                  @for (d of outputs(); track d.deviceId) {
+                    <option [value]="d.deviceId" [selected]="d.deviceId === s().outputDeviceId">{{ d.label || d.deviceId.slice(0, 8) }}</option>
+                  }
+                </select>
+              </label>
+              @if (!sinkOk) {
+                <p class="m-0 text-[13px] text-muted">{{ i.t('settings.sinkUnsupported') }}</p>
+              }
             }
             <div class="flex w-full items-center gap-3">
               <button class="btn" (click)="testing() ? stopTest() : startTest()">{{ i.t(testing() ? 'settings.testStop' : 'settings.testStart') }}</button>
@@ -66,7 +74,12 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 
             <h3 class="caps mt-2 mb-0 text-soft">{{ i.t('settings.inputMode') }}</h3>
             <label class="flex w-full cursor-pointer items-center gap-2 text-sm text-text phone:min-h-11"><input type="checkbox" class="size-4 accent-brand phone:size-5" [checked]="s().pushToTalk" (change)="cfg.update({ pushToTalk: !s().pushToTalk })" /> {{ i.t('settings.ptt') }}</label>
-            @if (s().pushToTalk) {
+            @if (s().pushToTalk && touch) {
+              <p class="m-0 text-[13px] text-muted">{{ i.t('settings.pttTouchNote') }}</p>
+              <label class="caps flex w-full flex-col gap-1.5">{{ i.t('settings.pttRelease') }}: {{ s().pttReleaseMs }} ms
+                <input type="range" class="slider" min="0" max="2000" step="10" [value]="s().pttReleaseMs" (input)="cfg.update({ pttReleaseMs: +$any($event.target).value })" />
+              </label>
+            } @else if (s().pushToTalk) {
               <div class="flex w-full items-center gap-3">
                 <button class="btn" (click)="recording() ? cancelRecord() : startRecord()">{{ recording() ? i.t('settings.pttPress') : i.t('settings.pttRecord') }}</button>
                 <span class="rounded-md bg-surface-950 px-3 py-1.5 font-mono text-sm text-strong">{{ keyLabel(s().pttKey) }}</span>
@@ -113,6 +126,7 @@ const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 export class SettingsDialog implements OnInit {
   protected readonly i = inject(I18n);
   protected readonly cfg = inject(AudioSettingsService);
+  protected readonly app = inject(AndroidAudio);
   protected readonly auth = inject(AuthService);
   private readonly session = inject(LogoutService);
 
@@ -127,6 +141,10 @@ export class SettingsDialog implements OnInit {
   protected readonly s = this.cfg.settings;
   protected readonly tab = signal<Tab>('voice');
   protected readonly sinkOk = SINK_SUPPORTED;
+  /** Màn cảm ứng: không có phím để gán, PTT là nút giữ trên màn hình. */
+  protected readonly touch = matchMedia('(pointer: coarse)').matches;
+  private destroyed = false;
+  private testRun = 0;
   protected readonly inputs = signal<MediaDeviceInfo[]>([]);
   protected readonly outputs = signal<MediaDeviceInfo[]>([]);
   /** Chưa cấp quyền mic thì label rỗng (chống fingerprint): cần getUserMedia một lần mới có tên. */
@@ -168,6 +186,7 @@ export class SettingsDialog implements OnInit {
     navigator.mediaDevices.addEventListener('devicechange', this.onDeviceChange);
     // Đóng dialog (kể cả bị huỷ khi rời trang) → luôn tắt mic, không để đèn mic sáng.
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
       navigator.mediaDevices.removeEventListener('devicechange', this.onDeviceChange);
       this.cancelRecord();
       this.stopTest();
@@ -245,8 +264,12 @@ export class SettingsDialog implements OnInit {
   protected async startTest(): Promise<void> {
     this.stopTest();
     this.testError.set('');
+    const run = this.testRun;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: this.cfg.micConstraints() });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: this.cfg.micConstraints() });
+      // Đóng dialog / bấm lại trong lúc chờ quyền: tắt ngay, không để mic mở mồ côi.
+      if (this.destroyed || run !== this.testRun) return stopStream(stream);
+      this.stream = stream;
     } catch (e) {
       this.testError.set(this.i.t('settings.micError', { error: String(e) }));
       return;
@@ -255,6 +278,7 @@ export class SettingsDialog implements OnInit {
     await this.refreshDevices(); // có quyền rồi → có tên thiết bị
     // Nối vào AnalyserNode nhưng KHÔNG nối ra loa: chỉ đo, không nghe lại (tránh hú).
     this.ctx = new AudioContext();
+    void this.ctx.resume(); // điện thoại: context tạo sau một await có thể ở trạng thái suspended
     const analyser = this.ctx.createAnalyser();
     analyser.fftSize = 1024;
     this.ctx.createMediaStreamSource(this.stream).connect(analyser);
@@ -269,6 +293,7 @@ export class SettingsDialog implements OnInit {
   }
 
   protected stopTest(): void {
+    this.testRun++;
     clearInterval(this.timer);
     stopStream(this.stream);
     this.stream = null;

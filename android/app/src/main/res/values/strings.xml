@@ -13,6 +13,10 @@
     <string name="call_title">Đang trong kênh thoại</string>
     <string name="call_text">Chạm để quay lại</string>
     <string name="action_speaker">Loa ngoài</string>
-    <string name="action_earpiece">Tai nghe / loa trong</string>
+    <string name="action_earpiece">Loa thoại</string>
+    <string name="action_headset">Tai nghe</string>
     <string name="action_exit">Thoát</string>
+    <string name="share_title">Đang chia sẻ màn hình</string>
+    <string name="share_text">Mọi thứ trên màn hình, kể cả thông báo, đang được gửi đi</string>
+    <string name="action_stop_sharing">Dừng chia sẻ</string>
 </resources>

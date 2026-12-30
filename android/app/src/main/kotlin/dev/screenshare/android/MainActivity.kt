@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -35,6 +36,8 @@ import android.window.OnBackInvokedDispatcher
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONException
@@ -47,6 +50,9 @@ class MainActivity : Activity() {
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var errorView: View
     private var webView: WebView? = null
+    private lateinit var screenShare: ScreenShare
+    /** Cửa gửi trạng thái đường âm thanh về trang đang tải (AD22). */
+    private var audioReply: JavaScriptReplyProxy? = null
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -74,6 +80,7 @@ class MainActivity : Activity() {
             return
         }
         origin = saved
+        screenShare = ScreenShare(this, { callActive }, ::updatePip)
 
         setContentView(R.layout.activity_main)
         webContainer = findViewById(R.id.web_container)
@@ -90,6 +97,9 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { handleBack() }
         }
         CallService.onExit = { finishAndRemoveTask() }
+        CallService.onStopSharing = { screenShare.stop(it) }
+        CallAudio.get(this).onState = { audioReply?.postMessage(it) }
+        CallAudio.get(this).onVolumeStream = { volumeControlStream = it }
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         createWebView()
@@ -120,6 +130,8 @@ class MainActivity : Activity() {
         web.webViewClient = client
         web.webChromeClient = chrome
         addCallBridge(web)
+        addScreenBridge(web)
+        addAudioBridge(web)
         webContainer.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webView = web
     }
@@ -132,7 +144,37 @@ class MainActivity : Activity() {
             val active = parseCallMessage(message.data) ?: return@addWebMessageListener
             pageReportsCalls = true
             callActive = active
+            // Hết cuộc gọi thì hết live. Đứng trước syncService: chụp dừng trước, service dừng sau.
+            if (!active) screenShare.stop("system")
             syncService()
+        }
+    }
+
+    /**
+     * AD14/AD15: trang điều khiển việc chụp và các kết nối video native (hợp đồng ở docs/ANDROID.md).
+     * Cùng ranh giới với AndroidCall: đúng origin của server, chỉ main frame.
+     */
+    private fun addScreenBridge(web: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(web, "AndroidScreen", setOf(origin)) { view, message, sourceOrigin, isMainFrame, reply ->
+            if (view !== webView || !isMainFrame || !ServerAddress.isSameOrigin(sourceOrigin.toString(), origin)) return@addWebMessageListener
+            if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+            screenShare.onMessage(message.data, reply)
+        }
+    }
+
+    /** AD22: chọn đường âm thanh từ trang. Cùng ranh giới với AndroidCall. */
+    private fun addAudioBridge(web: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(web, "AndroidAudio", setOf(origin)) { view, message, sourceOrigin, isMainFrame, reply ->
+            if (view !== webView || !isMainFrame || !ServerAddress.isSameOrigin(sourceOrigin.toString(), origin)) return@addWebMessageListener
+            if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+            val request = AudioMessage.parse(message.data) ?: return@addWebMessageListener
+            val callAudio = CallAudio.get(this)
+            audioReply = reply
+            if (request is AudioMessage.Select) callAudio.select(request.route)
+            // Luôn trả lời: trang vừa tải chưa có trạng thái, và lựa chọn không đổi gì cũng cần xác nhận.
+            reply.postMessage(callAudio.stateJson())
         }
     }
 
@@ -301,6 +343,8 @@ class MainActivity : Activity() {
     // ---------- Cuộc gọi ----------
 
     private fun resetCall() {
+        screenShare.reset() // trang cũ đã chết: dừng chụp, đóng mọi peer
+        audioReply = null
         callActive = false
         pageReportsCalls = false
         micGranted = false
@@ -313,6 +357,10 @@ class MainActivity : Activity() {
      */
     private fun syncService() {
         if (!inCall) CallService.stop(this) else if (visible) CallService.start(this)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (webView != null) screenShare.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStart() {
@@ -336,6 +384,9 @@ class MainActivity : Activity() {
         if (webView != null) {
             destroyWebView()
             CallService.onExit = null
+            CallService.onStopSharing = null
+            CallAudio.get(this).onState = null
+            CallAudio.get(this).onVolumeStream = null
         }
         super.onDestroy()
     }
@@ -395,9 +446,12 @@ class MainActivity : Activity() {
 
     private val supportsPip get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
+    /** Đang chia sẻ màn hình thì không tự vào PiP: cửa sổ nhỏ nằm trên màn hình đang gửi đi, dễ thành gương soi gương. */
+    private val autoPip get() = customView != null && !screenShare.busy
+
     private fun pipParams(): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(customView != null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(autoPip)
         return builder.build()
     }
 
@@ -408,7 +462,7 @@ class MainActivity : Activity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && customView != null && supportsPip) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && autoPip && supportsPip) {
             try {
                 enterPictureInPictureMode(pipParams())
             } catch (e: IllegalStateException) {
