@@ -91,3 +91,11 @@ WebView không có `getDisplayMedia`, nên phần chụp, mã hoá và kết n�
 `limits` = `{maxBitrate, maxFps, scaleDownBy, active}`. `candidate` = `{candidate, sdpMid, sdpMLineIndex}`. Việc chụp và mọi peer kết thúc khi trang tải lại, cuộc gọi kết thúc, người dùng dừng chia sẻ, hoặc thoát app.
 
 **Riêng tư:** mọi thứ trên màn hình đều được gửi đi, kể cả thông báo và chữ đang gõ. Hộp thoại nói rõ điều này trước khi bắt đầu.
+
+Chi tiết giao thức chốt lúc làm:
+- Tin có dạng `{"type": ..., ...}`, field phẳng; `limits` và `candidate` nằm lồng bên trong. Ngoài cuộc gọi chỉ trả lời `hello`. Giá trị ngoài khoảng thì bỏ cả tin.
+- `capture-stop` không được trả lời khi chẳng chụp gì. `capture-quality` luôn được trả lời bằng `capture-size`.
+- `peer-error.op` là loại tin; lỗi ở open, offer hay answer thì trang dựng lại peer đó.
+- Limits không mang mode: native lấy "giữ độ nét" hay "giữ fps" từ mode lúc chụp.
+- Tắt màn hình là dừng chia sẻ, nên màn hình khoá không bao giờ bị gửi đi.
+- Tạm dừng khi ẩn (AD12) áp dụng cả với người xem trên máy tính khi cửa sổ bị thu nhỏ hoặc che kín.

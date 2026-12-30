@@ -105,3 +105,11 @@ Bridge object `AndroidScreen` (WebMessageListener, exact server origin, main fra
 `limits` = `{maxBitrate, maxFps, scaleDownBy, active}`. `candidate` = `{candidate, sdpMid, sdpMLineIndex}`. Capture and all peers end when the page loads again, the call ends, the user stops sharing, or the app exits.
 
 **Privacy:** everything on the screen is sent, including notifications and typed text. The dialog says so before starting.
+
+Contract details fixed during the build:
+- Messages are `{"type": ..., ...}` with flat fields; `limits` and `candidate` are nested. Only `hello` is answered outside a call. Out-of-range values drop the whole message.
+- `capture-stop` gets no reply when nothing is captured. `capture-quality` is always answered with `capture-size`.
+- `peer-error.op` is the message type; errors in open, offer or answer make the page rebuild that peer.
+- Limits carry no mode: native takes "keep resolution" or "keep frame rate" from the capture mode.
+- Turning the screen off stops sharing, so the lock screen is never sent.
+- Pausing when hidden (AD12) also applies to desktop watchers whose window is minimised or fully covered.
