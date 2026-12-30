@@ -66,7 +66,8 @@ class ScreenShare(
                 consent?.quality = message.quality
                 session?.setQuality(message.quality, announceStarted = false)
             }
-            PageMessage.CaptureStop -> if (busy) stop("user") else sendStopped("user")
+            // Trang gửi cả khi chẳng chụp gì (vừa tải, rời trang): không trả lời, kẻo đụng lần capture-start ngay sau.
+            PageMessage.CaptureStop -> stop("user")
             is PageMessage.PeerOpen -> session?.open(message) ?: sendPeerError(message.id, "peer-open")
             is PageMessage.PeerOffer -> session?.offer(message.id, message.iceRestart)
             is PageMessage.PeerAnswer -> session?.answer(message.id, message.sdp)

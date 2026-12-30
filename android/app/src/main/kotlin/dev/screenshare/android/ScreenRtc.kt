@@ -172,10 +172,11 @@ class ScreenRtc(
         peers.values.forEach { it.source.setIsScreencast(!next.motion) }
         helper?.let { it.handler.post { pacer.fps = next.fps } }
         peers.values.forEach { applyLimits(it) }
-        val changed = applySize()
+        applySize()
+        // capture-quality luôn được trả lời bằng capture-size, kể cả khi cỡ không đổi.
         if (announceStarted) {
             send("capture-started") { put("width", size.width).put("height", size.height).put("fps", next.fps) }
-        } else if (changed) {
+        } else {
             sendSize()
         }
     }
