@@ -8,9 +8,12 @@ import { CLOSE_SESSION_EXPIRED } from '../voice-protocol';
 import { LogoutService } from '../logout.service';
 import { VoiceService } from '../voice.service';
 import { GoLiveDialog } from '../stream/go-live-dialog';
+import { PhoneLiveDialog } from '../stream/phone-live-dialog';
 import { StreamService } from '../stream/stream.service';
 import { ChannelSidebar } from './channel-sidebar';
 import { ServerRail } from './server-rail';
+import { AudioSettingsService } from '../audio-settings.service';
+import { TalkButton } from './talk-button';
 import { UserPanel } from './user-panel';
 import { VoiceConnectedPanel } from './voice-connected-panel';
 import { VoiceStage } from './voice-stage';
@@ -29,7 +32,7 @@ declare global {
 @Component({
   selector: 'app-shell',
   providers: [SignalingService, VoiceService, StreamService, LogoutService],
-  imports: [ServerRail, ChannelSidebar, VoiceStage, UserPanel, VoiceConnectedPanel, GoLiveDialog],
+  imports: [ServerRail, ChannelSidebar, VoiceStage, UserPanel, VoiceConnectedPanel, GoLiveDialog, PhoneLiveDialog, TalkButton],
   template: `
     <app-server-rail class="col-start-1 row-span-2 row-start-1 phone:row-span-1" [class]="view() === 'stage' ? 'phone:hidden' : ''" [servers]="voice.servers()" [activeId]="server()?.id" (select)="selectServer($event)" />
     <app-channel-sidebar class="col-start-2 row-start-1" [class]="view() === 'stage' ? 'phone:hidden' : ''" [server]="server()" (select)="voice.join($event)" />
@@ -41,11 +44,18 @@ declare global {
     </div>
     <!-- Đáy: trên desktop nằm dưới sidebar (cột 2); trên điện thoại là thanh cố định ở đáy của cả hai màn hình -->
     <div class="col-start-2 row-start-2 flex flex-col bg-surface-900 phone:col-span-2 phone:col-start-1 phone:pb-[env(safe-area-inset-bottom)]">
+      @if (touch && voice.channelId() && audio.settings().pushToTalk) {
+        <app-talk-button />
+      }
       <app-voice-connected-panel />
       <app-user-panel />
     </div>
     @if (streams.dialogOpen()) {
-      <app-go-live-dialog />
+      @if (streams.nativeAvailable()) {
+        <app-phone-live-dialog />
+      } @else {
+        <app-go-live-dialog />
+      }
     }
   `,
   // Desktop: rail | sidebar | stage, hàng 2 là dock dưới sidebar. Điện thoại (≤ 700 px): hai màn hình channels | stage (xem `view`), dock chiếm cả hàng đáy.
@@ -56,6 +66,8 @@ export class Shell {
   protected readonly signaling = inject(SignalingService);
   protected readonly voice = inject(VoiceService);
   protected readonly streams = inject(StreamService);
+  protected readonly audio = inject(AudioSettingsService);
+  protected readonly touch = matchMedia('(pointer: coarse)').matches;
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 

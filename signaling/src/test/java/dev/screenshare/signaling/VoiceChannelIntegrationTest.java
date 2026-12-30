@@ -51,6 +51,9 @@ import tools.jackson.databind.ObjectMapper;
         "voice.servers[0].channels[12].id=t11", "voice.servers[0].channels[12].name=T11",
         "voice.servers[0].channels[13].id=t12", "voice.servers[0].channels[13].name=T12",
         "voice.servers[0].channels[14].id=t13", "voice.servers[0].channels[14].name=T13",
+        "voice.servers[0].channels[15].id=v1", "voice.servers[0].channels[15].name=V1",
+        "voice.servers[0].channels[16].id=v2", "voice.servers[0].channels[16].name=V2",
+        "voice.servers[0].channels[17].id=v3", "voice.servers[0].channels[17].name=V3",
         "voice.admins[0]=alice"})
 class VoiceChannelIntegrationTest {
 
@@ -685,6 +688,117 @@ class VoiceChannelIntegrationTest {
             alice.close();
             bob.close();
             carol.close();
+        }
+    }
+
+    // ------------------------------------------------------------------------------- view (AD10)
+
+    /** alice phát trong kênh, bob vào cùng kênh; cả hai đã nhận voice-joined. */
+    private void liveStream(Client alice, Client bob, String channel) throws Exception {
+        alice.join(channel);
+        alice.awaitType("voice-joined");
+        bob.join(channel);
+        bob.awaitType("voice-joined");
+        alice.send("{\"type\":\"voice-stream-start\"}");
+        bob.send("{\"type\":\"voice-servers\"}");
+        // Đợi server xử lý xong stream-start (push voice-servers có live=true).
+        bob.await(m -> "voice-servers".equals(type(m)) && m.toString().contains("\"live\":true"));
+    }
+
+    /** Ping sau các tin trước: nhận được error UNKNOWN_TYPE nghĩa là server đã xử lý xong mọi tin trước đó. */
+    private static void barrier(Client c) throws Exception {
+        c.send("{\"type\":\"voice-barrier\"}");
+        assertThat(c.awaitType("error").get("code").asString()).isEqualTo("UNKNOWN_TYPE");
+    }
+
+    @Test
+    void watchCarriesViewAndViewChangesReachTheStreamerWithOnlyKnownFields() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            liveStream(alice, bob, "v1");
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\",\"view\":"
+                    + "{\"maxShortSide\":1080,\"maxFps\":30,\"paused\":false,\"mobile\":true,\"evil\":\"x\"}}");
+            JsonNode joined = alice.awaitType("voice-stream-watcher-joined");
+            assertThat(joined.get("username").asString()).isEqualTo("bob");
+            assertThat(joined.get("view")).isEqualTo(json.readTree(
+                    "{\"maxShortSide\":1080,\"maxFps\":30,\"paused\":false,\"mobile\":true}"));
+
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\",\"view\":{\"paused\":true}}");
+            JsonNode change = alice.awaitType("voice-stream-watcher-view");
+            assertThat(change.get("username").asString()).isEqualTo("bob");
+            assertThat(change.get("view")).isEqualTo(json.readTree(
+                    "{\"maxShortSide\":0,\"maxFps\":0,\"paused\":true,\"mobile\":false}"));
+
+            // Số khổng lồ / âm / lẻ: kẹp, không tràn, không lỗi.
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\",\"view\":"
+                    + "{\"maxShortSide\":1e40,\"maxFps\":99999999999,\"paused\":null}}");
+            JsonNode huge = alice.awaitType("voice-stream-watcher-view").get("view");
+            assertThat(huge.get("maxShortSide").asInt()).isEqualTo(4320);
+            assertThat(huge.get("maxFps").asInt()).isEqualTo(120);
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\",\"view\":{\"maxShortSide\":2,\"maxFps\":1.9}}");
+            JsonNode tiny = alice.awaitType("voice-stream-watcher-view").get("view");
+            assertThat(tiny.get("maxShortSide").asInt()).isEqualTo(144);
+            assertThat(tiny.get("maxFps").asInt()).isEqualTo(5);
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\",\"view\":{\"maxShortSide\":-5,\"maxFps\":0}}");
+            JsonNode neg = alice.awaitType("voice-stream-watcher-view").get("view");
+            assertThat(neg.get("maxShortSide").asInt()).isZero();
+            assertThat(neg.get("maxFps").asInt()).isZero();
+        } finally {
+            alice.close();
+            bob.close();
+        }
+    }
+
+    @Test
+    void viewFromSomeoneNotWatchingIsIgnoredAndOldClientsStillWatch() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            liveStream(alice, bob, "v2");
+            String view = "\"view\":{\"maxShortSide\":720}";
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\"," + view + "}"); // chưa xem
+            barrier(bob);
+            // Client cũ: không có view → watcher-joined cũng không có field view.
+            bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"}");
+            JsonNode first = alice.await(m -> type(m).startsWith("voice-stream-"));
+            assertThat(type(first)).isEqualTo("voice-stream-watcher-joined"); // không có watcher-view nào trước đó
+            assertThat(first.has("view")).isFalse();
+
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"carol\"," + view + "}"); // sai người phát
+            bob.send("{\"type\":\"voice-stream-unwatch\",\"streamer\":\"alice\"}");
+            alice.awaitType("voice-stream-watcher-left");
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\"," + view + "}"); // đã thôi xem
+            barrier(bob);
+            barrier(alice);
+            assertThat(alice.inbox).noneMatch(m -> "voice-stream-watcher-view".equals(type(m)));
+        } finally {
+            alice.close();
+            bob.close();
+        }
+    }
+
+    @Test
+    void garbageViewIsRejectedAndNothingReachesTheStreamer() throws Exception {
+        Client alice = new Client("alice");
+        Client bob = new Client("bob");
+        try {
+            liveStream(alice, bob, "v3");
+            for (String bad : new String[] {
+                    "\"view\":\"hello\"", "\"view\":[1,2]", "\"view\":{\"maxShortSide\":\"720\"}",
+                    "\"view\":{\"maxFps\":{}}", "\"view\":{\"paused\":\"yes\"}", "\"view\":{\"mobile\":1}"}) {
+                bob.send("{\"type\":\"voice-stream-watch\",\"streamer\":\"alice\"," + bad + "}");
+                assertThat(bob.awaitType("error").get("code").asString()).as(bad).isEqualTo("BAD_MESSAGE");
+                bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\"," + bad + "}");
+                assertThat(bob.awaitType("error").get("code").asString()).as(bad).isEqualTo("BAD_MESSAGE");
+            }
+            bob.send("{\"type\":\"voice-stream-view\",\"streamer\":\"alice\"}");
+            assertThat(bob.awaitType("error").get("code").asString()).isEqualTo("BAD_MESSAGE");
+            barrier(alice);
+            assertThat(alice.inbox).noneMatch(m -> type(m).startsWith("voice-stream-watcher"));
+        } finally {
+            alice.close();
+            bob.close();
         }
     }
 
