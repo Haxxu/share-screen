@@ -66,6 +66,9 @@ import { MemberMenu, MenuAnchor, anchorFrom } from './member-menu';
             <div class="relative flex min-w-36 flex-col items-center gap-2.5 rounded-xl bg-surface-800/60 px-5 py-4 transition-colors duration-150 phone:min-w-0 phone:px-2 phone:py-3.5" [class]="tileClass(m)" (click)="open($event, m)" (contextmenu)="open($event, m)">
               <app-avatar [class]="dim(m) ? 'opacity-45' : ''" [username]="m.username" [size]="96" [speaking]="m.speaking" [muted]="m.muted" [deafened]="m.deafened" />
               <div class="inline-flex max-w-full items-center font-semibold text-strong" [title]="m.username"><span class="truncate">{{ voice.nameOf(m.username) }}</span>@if (!m.isMe && badge(m.username); as b) { <span class="ml-1.5 inline-flex items-center text-[11px] font-bold text-muted" [title]="i.t('voice.mutedForMe')">@if (silent(m.username)) { <app-icon name="volume-x" [size]="14" /> } @else { {{ b }} }</span> }</div>
+              @if (m.isMe && voice.micPaused()) {
+                <div class="rounded-sm bg-warn-bg px-1.5 text-xs font-bold text-warn" role="status" [title]="i.t('voice.micPausedHint')">{{ i.t('voice.micPaused') }}</div>
+              }
               @if (!m.isMe && m.status !== 'connected') {
                 <div class="text-xs" [class]="m.status === 'failed' ? 'text-live' : 'text-warn'">{{ i.t('voice.peer.' + m.status) }}</div>
               } @else if (!m.connected) {

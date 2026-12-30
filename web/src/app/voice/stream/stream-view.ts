@@ -5,6 +5,7 @@ import { Icon } from '../icon/icon';
 import { VoiceControlsService } from '../voice-controls.service';
 import { VoiceService } from '../voice.service';
 import { StreamService } from './stream.service';
+import { WATCH_QUALITIES, WatchQuality } from './watch-quality';
 
 /**
  * Stream đang xem, hiện LỚN ngay trong trang voice (VOICE.md §6). Dùng lại LivePlayer của /view:
@@ -20,7 +21,12 @@ import { StreamService } from './stream.service';
       <span class="badge-live text-[11px]">LIVE</span>
       <b class="min-w-0 truncate text-strong" [title]="s.watching() ?? ''">{{ i.t('stream.watching', { name: voice.nameOf(s.watching() ?? '') }) }}</b>
       <span class="flex-1"></span>
-      <button type="button" class="btn btn-secondary btn-sm" (click)="showStats.set(!showStats())"><app-icon name="chart" [size]="14" /> {{ i.t('stream.stats') }}</button>
+      <select class="field w-auto py-1 text-xs phone:order-3 phone:min-h-11 phone:flex-1 phone:text-sm" [attr.aria-label]="i.t('watch.quality')" [title]="i.t('watch.quality')" (change)="setQuality($any($event.target).value)">
+        @for (q of qualities; track q) {
+          <option [value]="q" [selected]="s.watchQuality() === q">{{ i.t('watch.' + q) }}</option>
+        }
+      </select>
+      <button type="button" class="btn btn-secondary btn-sm phone:order-4" (click)="showStats.set(!showStats())"><app-icon name="chart" [size]="14" /> {{ i.t('stream.stats') }}</button>
       <button type="button" class="btn btn-danger btn-sm phone:order-5" (click)="s.unwatch()">{{ i.t('stream.stopWatching') }}</button>
     </div>
     <app-live-player [stream]="s.remote()" [forceMute]="controls.deafened()">
@@ -43,4 +49,9 @@ export class StreamView {
   protected readonly voice = inject(VoiceService);
   protected readonly controls = inject(VoiceControlsService);
   protected readonly showStats = signal(false);
+  protected readonly qualities = WATCH_QUALITIES;
+
+  protected setQuality(q: WatchQuality): void {
+    this.s.setWatchQuality(q);
+  }
 }

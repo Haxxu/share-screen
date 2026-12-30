@@ -41,8 +41,11 @@ export class AudioOut {
     void this.ctx.resume();
   }
 
+  /** 'suspended' hoặc 'interrupted' (bị hệ điều hành ngắt) → xin chạy lại; phần tử audio cũng có thể đã bị dừng. */
   resume(): void {
-    void this.ctx.resume();
+    if (this.ctx.state === 'closed') return;
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
+    for (const e of this.entries.values()) if (e.el.paused) void e.el.play().catch(() => undefined);
   }
 
   /** Dùng HTMLMediaElement thay Web Audio? Chỉ khi chọn loa riêng mà AudioContext chưa hỗ trợ setSinkId. */

@@ -4,6 +4,8 @@
  * Danh tính luôn lấy từ cookie phiên ở server, không bao giờ nằm trong tin client gửi lên.
  */
 
+import type { ViewRequest } from './stream/view-limits';
+
 export interface VoiceMember {
   username: string;
   muted: boolean;
@@ -100,6 +102,14 @@ export const MAX_STREAM_WATCHERS = 3;
 export interface VoiceStreamWatcherJoined {
   type: 'voice-stream-watcher-joined';
   username: string;
+  /** AD10: chất lượng người xem xin (client cũ không có = gốc). */
+  view?: ViewRequest;
+}
+/** Tới người PHÁT: người xem đổi chất lượng xin (chỉ áp cho riêng người đó). */
+export interface VoiceStreamWatcherView {
+  type: 'voice-stream-watcher-view';
+  username: string;
+  view: ViewRequest;
 }
 export interface VoiceStreamWatcherLeft {
   type: 'voice-stream-watcher-left';
@@ -110,4 +120,4 @@ export interface VoiceStreamEnded {
   type: 'voice-stream-ended';
   streamer: string;
 }
-export type VoiceStreamMessage = VoiceStreamWatcherJoined | VoiceStreamWatcherLeft | VoiceStreamEnded;
+export type VoiceStreamMessage = VoiceStreamWatcherJoined | VoiceStreamWatcherView | VoiceStreamWatcherLeft | VoiceStreamEnded;

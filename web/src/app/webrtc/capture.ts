@@ -147,14 +147,27 @@ export function preferCodec(pc: RTCPeerConnection, choice: CodecChoice): void {
   transceiver.setCodecPreferences([...preferred, ...all.filter((c) => c.mimeType !== mime)]);
 }
 
+/** Giới hạn riêng của MỘT người xem (Go Live, AD10). Không truyền = đúng preset, không co, không tạm dừng. */
+export interface EncodingOverride {
+  maxBitrate: number;
+  maxFps: number;
+  scaleDownBy: number;
+  /** false = ngừng gửi hình (âm thanh không đụng tới). */
+  active: boolean;
+}
+
 /** Trần bitrate/fps + chiến lược hạ chất lượng theo preset và chế độ hiện tại. */
-export async function applyEncodingLimits(pc: RTCPeerConnection, preset: QualityPreset, mode: ContentMode): Promise<void> {
+export async function applyEncodingLimits(pc: RTCPeerConnection, preset: QualityPreset, mode: ContentMode, limits?: EncodingOverride): Promise<void> {
   const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
   if (!sender) return;
   const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
   if (!params.encodings?.length) return; // chưa negotiate xong
-  params.encodings[0].maxBitrate = preset.maxBitrate;
-  params.encodings[0].maxFramerate = preset.fps;
+  params.encodings[0].maxBitrate = limits?.maxBitrate ?? preset.maxBitrate;
+  params.encodings[0].maxFramerate = limits?.maxFps ?? preset.fps;
+  if (limits) {
+    params.encodings[0].scaleResolutionDownBy = limits.scaleDownBy;
+    params.encodings[0].active = limits.active;
+  }
   // Mạng/CPU không đủ thì hy sinh cái gì: Game → giữ fps, giảm độ nét. Chữ → giữ độ nét, giảm fps (DESIGN #4).
   params.degradationPreference = mode === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
   await sender.setParameters(params);
