@@ -3,7 +3,10 @@ package dev.screenshare.android
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
@@ -13,6 +16,7 @@ import android.os.Looper
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import androidx.core.content.ContextCompat
 import androidx.webkit.JavaScriptReplyProxy
 import org.json.JSONObject
 
@@ -48,6 +52,14 @@ class ScreenShare(
             val metrics = metrics()
             session?.onDisplayChanged(metrics.widthPixels, metrics.heightPixels)
         }
+    }
+
+    /**
+     * Tắt màn hình là dừng chia sẻ. Android 15 QPR1+ tự làm vậy khi khoá máy; bản cũ hơn vẫn chụp tiếp và gửi đi cả
+     * màn hình khoá cùng thông báo trên đó.
+     */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = stop("system")
     }
 
     fun onMessage(data: String?, replyProxy: JavaScriptReplyProxy) {
@@ -107,7 +119,7 @@ class ScreenShare(
     }
 
     /** Intent kết quả là vé chụp màn hình: dùng ngay trong process này, không lưu, không chuyển đi đâu. */
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val request = consent?.takeIf { it.requestCode == requestCode } ?: return
         consent = null
         if (resultCode != Activity.RESULT_OK || data == null) return ended("denied")
@@ -143,6 +155,7 @@ class ScreenShare(
         )
         session = created
         displays.registerDisplayListener(displayListener, main)
+        ContextCompat.registerReceiver(activity, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         created.start()
         onChanged()
     }
@@ -157,6 +170,7 @@ class ScreenShare(
         session?.let {
             session = null
             displays.unregisterDisplayListener(displayListener)
+            activity.unregisterReceiver(screenOff)
             it.release()
             CallService.stopSharing()
         }
