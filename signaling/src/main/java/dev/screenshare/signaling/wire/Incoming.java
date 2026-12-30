@@ -13,4 +13,6 @@ public record Incoming(String type, String code, String viewerId, String to, Str
         // Voice: trạng thái mic/tai nghe (voice-state; voice-join có thể kèm để khởi tạo).
         Boolean muted, Boolean deafened,
         // voice-kick: người bị kick (đích do admin chỉ định, không phải danh tính người gửi).
-        String username) {}
+        String username,
+        // voice-stream-watch / voice-stream-view: chất lượng người xem xin cho riêng mình (ViewRequest kiểm và kẹp).
+        JsonNode view) {}

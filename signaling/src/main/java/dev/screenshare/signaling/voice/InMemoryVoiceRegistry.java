@@ -216,7 +216,7 @@ public class InMemoryVoiceRegistry implements VoiceRegistry {
     }
 
     @Override
-    public StreamResult watch(String username, WebSocketSession session, String streamer) {
+    public StreamResult watch(String username, WebSocketSession session, String streamer, ViewRequest view) {
         synchronized (lock) {
             Entry e = activeLocked(username, session);
             if (e == null) return new StreamResult.NotInChannel();
@@ -232,8 +232,23 @@ public class InMemoryVoiceRegistry implements VoiceRegistry {
             unwatchLocked(e, members, events);
             s.watchers.add(username);
             e.watching = streamer;
-            events.add(new StreamEvent(StreamEvent.Kind.WATCHER_JOINED, s.session, username));
+            events.add(new StreamEvent(StreamEvent.Kind.WATCHER_JOINED, s.session, username, view));
             return new StreamResult.Ok(true, events);
+        }
+    }
+
+    @Override
+    public StreamResult view(String username, WebSocketSession session, String streamer, ViewRequest view) {
+        synchronized (lock) {
+            Entry e = activeLocked(username, session);
+            if (e == null) return new StreamResult.NotInChannel();
+            if (streamer == null || !streamer.equals(e.watching)) return new StreamResult.Ok(false, List.of());
+            Entry s = channels.get(channelOfUser.get(username)).get(streamer);
+            // Streamer đang grace: bỏ (người xem gửi lại khi thấy họ nối lại).
+            if (s == null || !s.connected) return new StreamResult.Ok(false, List.of());
+            // changed=false: không đổi gì trong danh sách thành viên → không push voice-servers.
+            return new StreamResult.Ok(false,
+                    List.of(new StreamEvent(StreamEvent.Kind.WATCHER_VIEW, s.session, username, view)));
         }
     }
 

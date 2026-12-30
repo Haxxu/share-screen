@@ -103,8 +103,8 @@ public class VoiceHandler {
             case "voice-state" -> state(session, user, msg);
             case "voice-stream-start" -> stream(session, registry.startStream(user, session));
             case "voice-stream-stop" -> stream(session, registry.stopStream(user, session));
-            case "voice-stream-watch" -> stream(session, msg.streamer() == null ? null
-                    : registry.watch(user, session, msg.streamer()));
+            case "voice-stream-watch" -> watch(session, user, msg);
+            case "voice-stream-view" -> view(session, user, msg);
             case "voice-stream-unwatch" -> stream(session, msg.streamer() == null ? null
                     : registry.unwatch(user, session, msg.streamer()));
             default -> error(session, "UNKNOWN_TYPE", "Không hỗ trợ type này");
@@ -239,6 +239,29 @@ public class VoiceHandler {
         }
     }
 
+    /** view là tuỳ chọn (client cũ không gửi = chất lượng gốc); có mà sai kiểu thì từ chối cả tin. */
+    private void watch(WebSocketSession session, String user, Incoming msg) throws IOException {
+        ViewRequest view = null;
+        if (msg.view() != null && !msg.view().isNull()) {
+            var parsed = ViewRequest.parse(msg.view());
+            if (parsed.isEmpty()) {
+                error(session, "BAD_MESSAGE", "view không hợp lệ");
+                return;
+            }
+            view = parsed.get();
+        }
+        stream(session, msg.streamer() == null ? null : registry.watch(user, session, msg.streamer(), view));
+    }
+
+    private void view(WebSocketSession session, String user, Incoming msg) throws IOException {
+        var parsed = ViewRequest.parse(msg.view());
+        if (msg.streamer() == null || parsed.isEmpty()) {
+            error(session, "BAD_MESSAGE", "Thiếu streamer hoặc view không hợp lệ");
+            return;
+        }
+        stream(session, registry.view(user, session, msg.streamer(), parsed.get()));
+    }
+
     // ------------------------------------------------------------------------------------------- relay
 
     /** offer / answer / ice-candidate giữa hai thành viên cùng kênh. `data` chuyển nguyên văn, không đọc. */
@@ -305,6 +328,12 @@ public class VoiceHandler {
                 case WATCHER_JOINED -> {
                     out.put("type", "voice-stream-watcher-joined");
                     out.put("username", ev.subject());
+                    if (ev.view() != null) out.put("view", ev.view().toWire());
+                }
+                case WATCHER_VIEW -> {
+                    out.put("type", "voice-stream-watcher-view");
+                    out.put("username", ev.subject());
+                    out.put("view", ev.view().toWire());
                 }
                 case WATCHER_LEFT -> {
                     out.put("type", "voice-stream-watcher-left");
