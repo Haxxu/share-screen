@@ -174,15 +174,16 @@ export class StreamService {
     this.signaling.messages$.pipe(takeUntilDestroyed()).subscribe((m) => this.onMessage(m));
 
     // Mất signaling rồi nối lại: server có thể đã quên stream của mình → báo lại (voice-stream-start idempotent).
-    // Người xem thì chỉ xin lại khi video đang không chạy (peer đang chạy tốt thì giữ nguyên).
+    // Người xem cũng luôn xin lại, kể cả khi video đang chạy tốt: server vừa restart đã quên lượt xem, mà không nhớ thì
+    // "ngừng xem" và chất lượng (ẩn trang, Data saver) không tới được người phát. Server còn nhớ thì lời xin bị bỏ qua.
     this.signaling.opened$.pipe(takeUntilDestroyed()).subscribe(({ reconnect }) => {
       if (!reconnect || !this.voice.channelId()) return;
       if (this.live()) this.signaling.send({ type: 'voice-stream-start' });
       const w = this.watching();
       if (!w) return;
-      // Đang xem tốt thì chỉ nhắc lại chất lượng (tin đổi trong lúc mất mạng đã rơi mất).
+      this.sendWatch(w);
+      // Lời xin trùng không mang view tới người phát: nhắc lại riêng (tin đổi trong lúc mất mạng đã rơi mất).
       if (this.watchState() === 'connected') this.sendView();
-      else this.sendWatch(w);
     });
 
     this.native.events$.pipe(takeUntilDestroyed()).subscribe((e) => this.onNative(e));
