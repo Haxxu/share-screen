@@ -19,7 +19,7 @@ A Kotlin app with one `WebView` that opens `https://<your-domain>/app`. UI, logi
 | AD5 | The page reports call on/off through `addWebMessageListener`, limited to the server's origin | The service runs only during a call (battery); other origins cannot reach native code |
 | AD6 | Server address is typed on first launch and stored on the phone | The repo and APK are public; the domain is not baked in |
 | AD7 | Navigation outside the server's origin opens in the normal browser; mic is granted to that origin only | Other pages never run inside the app |
-| AD8 | Loudspeaker by default during a call, headset when one is connected; a notification button toggles speaker/earpiece | Addresses problem 2. The button is unverified: the emulator has no earpiece |
+| AD8 | ~~Loudspeaker by default, headset when connected; a button toggles speaker/earpiece~~ | Superseded by AD19 ([audio routes](#audio-routes-for-headsets-ad19ad22)) |
 | AD9 | Native Picture-in-Picture only while a video is fullscreen | WebView has no video PiP; shrinking the whole page would be unreadable |
 
 ## Failure modes
@@ -113,3 +113,41 @@ Contract details fixed during the build:
 - Limits carry no mode: native takes "keep resolution" or "keep frame rate" from the capture mode.
 - Turning the screen off stops sharing, so the lock screen is never sent.
 - Pausing when hidden (AD12) also applies to desktop watchers whose window is minimised or fully covered.
+
+## Audio routes for headsets (AD19–AD22)
+
+A Classic Bluetooth headset cannot play high-quality sound (A2DP) and use its own mic (SCO: mono, low quality) at once. So the user chooses a route.
+
+| # | Decision | Why |
+|---|---|---|
+| AD19 | Routes are output+mic combinations: `auto`, `headset-phone-mic`, `headset`, `speaker`, `earpiece`. Only the ones possible right now are enabled | Not every pair exists on Android |
+| AD20 | `auto`: BLE Audio or wired/USB headset with mic → `headset`; Classic Bluetooth or headphones without mic → `headset-phone-mic`; nothing → `speaker`. The last-connected headset wins; unplugging goes back. The choice is stored on the phone and applies when its device is present. A headset connected while `speaker`/`earpiece` is chosen takes over until removed or a new choice | Good sound and no echo by default |
+| AD21 | The route may force echo cancellation: **off** for `headset-phone-mic` on Bluetooth (WebView's platform AEC switches the phone to call mode and A2DP is lost); **on** for `headset` on Classic Bluetooth, for `earpiece`, and for `speaker` with a headset connected (only call-type playback goes there). The page says so | WebView owns the recorder and player, we can only steer it through constraints |
+| AD22 | Bridge `AndroidAudio`; the app re-applies the route whenever the mic opens or closes, a device changes, and every second | WebView also sets the audio mode and communication device, in the same process |
+
+| Case | Behaviour |
+|---|---|
+| SCO does not connect within 5 s, or the headset drops it | Falls back to `headset-phone-mic` (or `speaker`), `reason: sco-failed`; picking `headset` again or reconnecting retries |
+| Phone call (mode IN_CALL / ringing) | Hands off; the route is applied again afterwards |
+| Another app changes the mode or device | Re-applied; Android gives priority to the mode owner |
+| Wired or USB headset **with** mic | `headset-phone-mic` is unavailable: Android picks the headset mic and the app does not own the recorder |
+| Call ends | Communication device cleared, SCO stopped, mode and volume keys restored |
+| Volume keys | Follow the stream that is playing (media or call) |
+| Notification button | Headset ↔ speaker; speaker ↔ earpiece without a headset |
+| Old APK or browser | No bridge, the page is unchanged |
+
+Bridge `AndroidAudio` (same boundary as `AndroidScreen`): page → `{type:"get"}`, `{type:"route", id}`; native → `{type:"state", selected, active, routes:[{id, available, device?, why?}], sco:"off|connecting|on|failed", aec:"keep|on|off", mic:"default|speakerphone", reason?, diag}` on every change. With `mic:"speakerphone"` the page opens the mic with WebView's "Speakerphone" device so WebView does not start SCO by itself. The bridge ignores the device pickers of the browser. No new permission.
+
+Read in Chromium's sources (main branch; the phone's WebView may differ): opening a mic selects a communication device on every Android version (default: wired, USB, Bluetooth, speaker); `MODE_IN_COMMUNICATION` and the voice-communication preset are used only when platform echo cancellation is requested; `echoCancellation:false` removes it; before Android 12, WebView starts SCO only with the `BLUETOOTH` permission, which the app does not request.
+
+**Not verified** (the emulator has no Bluetooth, earpiece or headset): real A2DP/SCO switching and sound quality, the SCO state broadcast and the 5 s limit, AEC override on a phone with a hardware canceller, whether playback already open follows a route change without rejoining, BLE Audio, wired/USB, two headsets, phone calls, Android 8–11.
+
+### Checklist on a real phone
+Open the route button in the voice panel → Diagnostics → Copy.
+
+1. Bluetooth headset, Automatic: sound is full quality, others hear you. Expect `active: headset-phone-mic`, `mode: 0`, `recording: device=MIC`, `sco: off`.
+2. Pick "headset mic": quality drops, the headset mic is used. Expect `sco: on`, `mode: 3`, `communicationDevice: BT_SCO`.
+3. Pick the phone-mic route again: quality returns (if not, leave and rejoin, and report it).
+4. Turn the headset off, then on: speaker, then back to the headset.
+5. Use another app for a minute: both sides still hear.
+6. Receive a phone call, end it: the previous route returns.

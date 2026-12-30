@@ -303,7 +303,7 @@ class CallAudio private constructor(private val context: Context) {
             val device = c.audioDevice?.let { portType(it.type).name } ?: "?"
             val source = if (c.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "voice" else c.clientAudioSource.toString()
             val silenced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) " silenced=${c.isClientSilenced}" else ""
-            "$device source=$source ${c.clientFormat.sampleRate}Hz$silenced"
+            "device=$device source=$source ${c.clientFormat.sampleRate}Hz$silenced"
         }
         return JSONObject()
             .put("android", Build.VERSION.SDK_INT)

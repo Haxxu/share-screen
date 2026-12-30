@@ -19,7 +19,7 @@ Một app Kotlin có một `WebView` mở `https://<domain-của-bạn>/app`. UI
 | AD5 | Trang báo vào/rời cuộc gọi qua `addWebMessageListener`, chỉ cho origin của server | Service chỉ chạy khi đang gọi (đỡ pin); origin khác không chạm được code native |
 | AD6 | Địa chỉ server nhập ở lần mở đầu, lưu trên điện thoại | Repo và APK công khai; không ghi cứng domain |
 | AD7 | Link ra ngoài origin của server mở bằng trình duyệt thường; mic chỉ cấp cho origin đó | Trang khác không bao giờ chạy trong app |
-| AD8 | Mặc định phát loa ngoài khi đang gọi, có tai nghe thì dùng tai nghe; có nút đổi loa ngoài/loa thoại trên thông báo | Xử lý vấn đề 2. Nút này chưa kiểm chứng: máy ảo không có loa thoại |
+| AD8 | ~~Mặc định loa ngoài, có tai nghe thì dùng tai nghe; nút đổi loa ngoài/loa thoại~~ | Thay bằng AD19 ([đường âm thanh](#đường-âm-thanh-cho-tai-nghe-ad19ad22)) |
 | AD9 | Picture-in-Picture native, chỉ khi video đang fullscreen | WebView không có PiP cho video; thu nhỏ cả trang thì không đọc được |
 
 ## Khi hỏng
@@ -99,3 +99,41 @@ Chi tiết giao thức chốt lúc làm:
 - Limits không mang mode: native lấy "giữ độ nét" hay "giữ fps" từ mode lúc chụp.
 - Tắt màn hình là dừng chia sẻ, nên màn hình khoá không bao giờ bị gửi đi.
 - Tạm dừng khi ẩn (AD12) áp dụng cả với người xem trên máy tính khi cửa sổ bị thu nhỏ hoặc che kín.
+
+## Đường âm thanh cho tai nghe (AD19–AD22)
+
+Tai nghe Bluetooth Classic không thể vừa phát chất lượng cao (A2DP) vừa dùng mic của nó (SCO: mono, chất lượng thấp). Nên người dùng chọn đường.
+
+| # | Quyết định | Vì sao |
+|---|---|---|
+| AD19 | Đường = cặp đầu ra + mic: `auto`, `headset-phone-mic`, `headset`, `speaker`, `earpiece`. Chỉ bật đường đang làm được | Android không cho ghép mọi cặp |
+| AD20 | `auto`: BLE Audio hoặc tai nghe dây/USB có mic → `headset`; Bluetooth Classic hoặc tai nghe không mic → `headset-phone-mic`; không có gì → `speaker`. Tai nghe cắm sau cùng thắng; rút ra thì quay lại. Lựa chọn lưu trên máy, áp dụng khi thiết bị có mặt. Đang chọn `speaker`/`earpiece` mà cắm tai nghe thì dùng tai nghe tới khi rút hoặc chọn lại | Mặc định nghe hay và không vọng |
+| AD21 | Đường có thể ép khử echo: **tắt** cho `headset-phone-mic` trên Bluetooth (khử echo phần cứng của WebView đẩy máy sang chế độ đàm thoại, mất A2DP); **bật** cho `headset` trên Bluetooth Classic, cho `earpiece`, và cho `speaker` khi đang cắm tai nghe (chỉ tiếng kiểu đàm thoại mới ra đó). Trang có ghi rõ | WebView sở hữu bộ thu và phát, ta chỉ lái được qua constraints |
+| AD22 | Cầu nối `AndroidAudio`; app đặt lại đường mỗi khi mic mở/đóng, thiết bị đổi, và mỗi giây | WebView cũng đặt mode và thiết bị đàm thoại, trong cùng process |
+
+| Trường hợp | Xử lý |
+|---|---|
+| SCO không thông sau 5 s, hoặc tai nghe cắt | Lùi về `headset-phone-mic` (hoặc `speaker`), `reason: sco-failed`; chọn lại `headset` hoặc kết nối lại để thử |
+| Cuộc gọi điện thoại (IN_CALL / đổ chuông) | Không đụng gì; xong thì đặt lại |
+| App khác đổi mode hoặc thiết bị | Đặt lại; Android ưu tiên app đang giữ mode |
+| Tai nghe dây/USB **có** mic | `headset-phone-mic` không dùng được: Android chọn mic tai nghe, app không sở hữu bộ thu |
+| Hết cuộc gọi | Bỏ thiết bị đàm thoại, dừng SCO, trả lại mode và nút âm lượng |
+| Nút âm lượng | Theo đúng luồng đang phát (media hoặc cuộc gọi) |
+| Nút trên thông báo | Tai nghe ↔ loa ngoài; không có tai nghe thì loa ngoài ↔ loa thoại |
+| APK cũ hoặc trình duyệt | Không có cầu nối, trang giữ nguyên |
+
+Cầu nối `AndroidAudio` (cùng ranh giới với `AndroidScreen`): trang → `{type:"get"}`, `{type:"route", id}`; native → `{type:"state", selected, active, routes:[{id, available, device?, why?}], sco:"off|connecting|on|failed", aec:"keep|on|off", mic:"default|speakerphone", reason?, diag}` mỗi khi đổi. Khi `mic:"speakerphone"`, trang mở mic bằng thiết bị "Speakerphone" của WebView để WebView không tự bật SCO. Có cầu nối thì bỏ qua hai ô chọn thiết bị của trình duyệt. Không xin quyền mới.
+
+Đọc trong source Chromium (nhánh main; WebView trên máy có thể khác): mở mic là chọn thiết bị đàm thoại trên mọi bản Android (mặc định: dây, USB, Bluetooth, loa); `MODE_IN_COMMUNICATION` và preset voice-communication chỉ dùng khi xin khử echo phần cứng; `echoCancellation:false` bỏ nó; trước Android 12, WebView chỉ bật SCO khi có quyền `BLUETOOTH`, app không xin.
+
+**Chưa kiểm chứng** (máy ảo không có Bluetooth, loa thoại, tai nghe): chuyển A2DP/SCO thật và chất lượng tiếng, broadcast trạng thái SCO và hạn 5 s, ép AEC trên máy có khử echo phần cứng, tiếng đang phát có đổi theo đường mà không cần vào lại hay không, BLE Audio, dây/USB, hai tai nghe, cuộc gọi điện thoại, Android 8–11.
+
+### Checklist trên máy thật
+Mở nút đường âm thanh ở bảng voice → Thông tin chẩn đoán → Sao chép.
+
+1. Tai nghe Bluetooth, Tự động: tiếng đầy đủ, người kia nghe được. Kỳ vọng `active: headset-phone-mic`, `mode: 0`, `recording: device=MIC`, `sco: off`.
+2. Chọn "mic tai nghe": tiếng kém đi, dùng mic tai nghe. Kỳ vọng `sco: on`, `mode: 3`, `communicationDevice: BT_SCO`.
+3. Chọn lại mic điện thoại: tiếng hay trở lại (nếu không, rời kênh vào lại và báo lại).
+4. Tắt tai nghe rồi bật: ra loa, rồi về tai nghe.
+5. Dùng app khác một phút: hai bên vẫn nghe nhau.
+6. Nhận một cuộc gọi điện thoại rồi cúp: đường cũ trở lại.
