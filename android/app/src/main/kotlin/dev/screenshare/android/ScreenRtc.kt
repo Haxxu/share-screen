@@ -239,6 +239,9 @@ class ScreenRtc(
         )
         peer.sender = transceiver.sender
         preferCodec(l, transceiver, message.codec)
+        // Mặc định WebRTC đoán 300 kbps: màn hình đứng yên thì ước lượng tăng rất chậm, mode "motion" sẽ gửi hình bé
+        // tí cả nửa phút. Đoán khởi điểm cao hơn; mạng yếu thì ước lượng vẫn tự hạ xuống ngay.
+        peer.pc.setBitrate(null, minOf(START_BITRATE, message.limits.maxBitrate ?: START_BITRATE), null)
         peer.source.capturerObserver.onCapturerStarted(true)
         synchronized(outputs) { outputs.add(peer.source.capturerObserver) }
         applyLimits(peer)
@@ -475,6 +478,7 @@ class ScreenRtc(
         const val TAG = "ScreenRtc"
         const val MAX_WATCHERS = 3
         const val MAX_EARLY_CANDIDATES = 64
+        const val START_BITRATE = 2_000_000
         const val REPEAT_CHECK_MS = 100L
         const val REPEAT_AFTER_NS = 250_000_000L
 
